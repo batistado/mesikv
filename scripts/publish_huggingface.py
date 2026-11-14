@@ -365,19 +365,32 @@ pareto = load_dataset("{username}/CoherenceBench-Agent", "tau_pareto", split="tr
 leases = load_dataset("{username}/CoherenceBench-Agent", "multi_agent_leases", split="train")
 ```
 
+## Preprint & Artifacts
+
+- **Manuscript Preprint (12-page IEEE TPDS PDF):** [`paper/MESI-KV_IEEE_TPDS_Preprint.pdf`](paper/MESI-KV_IEEE_TPDS_Preprint.pdf)
+- **System & Proofs Hub:** [`{username}/MESI-KV`](https://huggingface.co/{username}/MESI-KV)
+- **Interactive Explorer:** [`{username}/MESI-KV-Explorer`](https://huggingface.co/spaces/{username}/MESI-KV-Explorer)
+- **Source Code:** [`github.com/batistado/mesikv`](https://github.com/batistado/mesikv)
+
 ## Citation
 
 ```bibtex
 @article{{syed2026mesikv,
   title   = {{{{MESI-KV}}: Cross-Layer Directory Coherence and Attention-Taint-Bounded Invalidation Across Mutable Workspaces, Semantic Tool Caches, and Disaggregated {{KV}} Pools}},
-  author  = {{Syed, Mohammed Kamran}},
-  journal = {{IEEE Transactions on Knowledge and Data Engineering / IEEE TPDS (In Preparation)}},
+  author  = {{Syed, Mohammed Kamran and Rentala, Anudeep and Rahul, Somesh and Pai, Raghuram Malpe and Dara, Krishna Suman}},
+  journal = {{IEEE Transactions on Parallel and Distributed Systems (TPDS)}},
   year    = {{2026}},
   url     = {{https://github.com/batistado/mesikv}}
 }}
 ```
 """
     (stage_dir / "README.md").write_text(dataset_card, encoding="utf-8")
+
+    pdf_src = REPO_ROOT / "paper" / "main.pdf"
+    if pdf_src.exists():
+        paper_dst = stage_dir / "paper"
+        paper_dst.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(pdf_src, paper_dst / "MESI-KV_IEEE_TPDS_Preprint.pdf")
 
     return {
         "tasks": task_rows,
@@ -396,6 +409,10 @@ def build_static_space_staging(space_dir: Path, bundles: Dict[str, Any], usernam
     space_dir.mkdir(parents=True, exist_ok=True)
     for png in (REPO_ROOT / "paper" / "figures").glob("*.png"):
         shutil.copy2(png, space_dir / png.name)
+
+    pdf_src = REPO_ROOT / "paper" / "main.pdf"
+    if pdf_src.exists():
+        shutil.copy2(pdf_src, space_dir / "MESI-KV_IEEE_TPDS_Preprint.pdf")
 
     space_readme = f"""---
 title: MESI-KV & CoherenceBench-Agent Explorer
@@ -416,7 +433,7 @@ short_description: Attention-taint-bounded KV cache coherence explorer
 
 # MESI-KV & CoherenceBench-Agent Interactive Explorer
 
-Always-on interactive explorer for **[MESI-KV](https://github.com/batistado/mesikv)** and **[CoherenceBench-Agent](https://huggingface.co/datasets/{username}/CoherenceBench-Agent)**.
+Always-on interactive explorer for **[MESI-KV](https://github.com/batistado/mesikv)**, **[IEEE TPDS Preprint (PDF)](MESI-KV_IEEE_TPDS_Preprint.pdf)**, and **[CoherenceBench-Agent](https://huggingface.co/datasets/{username}/CoherenceBench-Agent)**.
 """
     (space_dir / "README.md").write_text(space_readme, encoding="utf-8")
 
@@ -527,6 +544,7 @@ Always-on interactive explorer for **[MESI-KV](https://github.com/batistado/mesi
     <h1>MESI-KV &amp; CoherenceBench-Agent Interactive Explorer</h1>
     <div class="sub">Cross-Layer Directory Coherence, Scale-Invariant Order-Statistic Attention Taint, and Closed-Form RoPE Surgical KV Reconciliation across <b>Qwen2.5-3B</b>, <b>7B</b>, and <b>Coder-14B</b>.</div>
     <div class="links">
+      <a href="MESI-KV_IEEE_TPDS_Preprint.pdf" target="_blank">📄 IEEE TPDS Preprint (12-page PDF)</a>
       <a href="https://huggingface.co/datasets/{username}/CoherenceBench-Agent" target="_blank">📦 HF Dataset: CoherenceBench-Agent</a>
       <a href="https://huggingface.co/{username}/MESI-KV" target="_blank">⚡ HF Hub System &amp; Hooks</a>
       <a href="https://github.com/batistado/mesikv" target="_blank">💻 GitHub: batistado/mesikv</a>
@@ -846,6 +864,10 @@ def build_hub_system_repo_staging(hub_dir: Path, bundles: Dict[str, Any], userna
     for png in (REPO_ROOT / "paper" / "figures").glob("*.png"):
         shutil.copy2(png, hub_dir / png.name)
 
+    pdf_src = REPO_ROOT / "paper" / "main.pdf"
+    if pdf_src.exists():
+        shutil.copy2(pdf_src, hub_dir / "MESI-KV_IEEE_TPDS_Preprint.pdf")
+
     hub_card = f"""---
 license: apache-2.0
 library_name: transformers
@@ -867,6 +889,7 @@ base_model:
 
 # MESI-KV — Cross-Layer Directory Coherence & Attention-Taint-Bounded KV Invalidation
 
+* **Manuscript Preprint (12-page IEEE TPDS PDF):** [`MESI-KV_IEEE_TPDS_Preprint.pdf`](MESI-KV_IEEE_TPDS_Preprint.pdf)
 * **Benchmark Dataset:** [`{username}/CoherenceBench-Agent`](https://huggingface.co/datasets/{username}/CoherenceBench-Agent)
 * **Interactive Explorer Space:** [`{username}/MESI-KV-Explorer`](https://huggingface.co/spaces/{username}/MESI-KV-Explorer)
 * **Source Code & Proofs:** [`github.com/batistado/mesikv`](https://github.com/batistado/mesikv)
@@ -881,6 +904,18 @@ When external files, configs, or database rows mutate mid-trajectory, unmodified
 
 ```bash
 pip install git+https://github.com/batistado/mesikv.git
+```
+
+## Citation
+
+```bibtex
+@article{{syed2026mesikv,
+  title   = {{{{MESI-KV}}: Cross-Layer Directory Coherence and Attention-Taint-Bounded Invalidation Across Mutable Workspaces, Semantic Tool Caches, and Disaggregated {{KV}} Pools}},
+  author  = {{Syed, Mohammed Kamran and Rentala, Anudeep and Rahul, Somesh and Pai, Raghuram Malpe and Dara, Krishna Suman}},
+  journal = {{IEEE Transactions on Parallel and Distributed Systems (TPDS)}},
+  year    = {{2026}},
+  url     = {{https://github.com/batistado/mesikv}}
+}}
 ```
 """
     (hub_dir / "README.md").write_text(hub_card, encoding="utf-8")

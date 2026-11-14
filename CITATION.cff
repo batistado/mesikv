@@ -5,10 +5,24 @@ type: software
 authors:
   - family-names: "Syed"
     given-names: "Mohammed Kamran"
-    affiliation: "Google"
+    affiliation: "IEEE Independent Researcher"
+    orcid: "https://orcid.org/0009-0009-9058-5375"
+  - family-names: "Rentala"
+    given-names: "Anudeep"
+    affiliation: "IEEE Independent Researcher"
+  - family-names: "Rahul"
+    given-names: "Somesh"
+    affiliation: "IEEE Independent Researcher"
+  - family-names: "Pai"
+    given-names: "Raghuram Malpe"
+    affiliation: "IEEE Independent Researcher"
+  - family-names: "Dara"
+    given-names: "Krishna Suman"
+    affiliation: "IEEE Independent Researcher"
 version: 1.0.0
 date-released: "2026-11-14"
 license: Apache-2.0
+repository-code: "https://github.com/batistado/mesikv"
 keywords:
   - kv-cache
   - cache-coherence

@@ -4,11 +4,12 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
+[![IEEE TPDS Preprint](https://img.shields.io/badge/IEEE_TPDS-12--Page_Preprint_PDF-b31b1b.svg)](paper/main.pdf)
 [![HF Dataset: CoherenceBench-Agent](https://img.shields.io/badge/%F0%9F%A4%97_Dataset-CoherenceBench--Agent-ffcc00.svg)](https://huggingface.co/datasets/batistado/CoherenceBench-Agent)
 [![HF Space: MESI-KV-Explorer](https://img.shields.io/badge/%F0%9F%A4%97_Space-MESI--KV--Explorer-ff9d00.svg)](https://huggingface.co/spaces/batistado/MESI-KV-Explorer)
 [![HF Hub: MESI-KV](https://img.shields.io/badge/%F0%9F%A4%97_Hub-MESI--KV-ffd21e.svg)](https://huggingface.co/batistado/MESI-KV)
 
-> **Target Venue:** IEEE Transactions on Knowledge and Data Engineering (TKDE) / IEEE Transactions on Parallel and Distributed Systems (TPDS)
+> **Target Venue:** IEEE Transactions on Parallel and Distributed Systems (TPDS) — [**12-Page Compiled PDF**](paper/main.pdf) | [**Overleaf Submission Archive (`.zip`)**](paper/mesikv_tpds_overleaf.zip) | [**LaTeX Source**](paper/main.tex)
 
 `MESI-KV` eliminates stale memoized KV-cache hallucinations and cross-agent cache poisoning when external Python modules, configuration manifests, or SQLite database rows mutate mid-trajectory—matching **`91.7%–100.0%` `Concord` oracle agreement** across `Qwen2.5-3B`, `Qwen2.5-7B`, and `Qwen2.5-Coder-14B` while **saving `71.6%–89.1%` of downstream KV-cache tokens** (`3.15x–6.86x` prefill token speedup).
 
@@ -163,6 +164,12 @@ mesikv/
 │   └── results/multi_agent_mesi_bench.json
 ├── pilot/                               # Phase 0/1 go/no-go MPS pilot & baseline verification
 ├── paper/
+│   ├── main.tex                         # 12-page IEEE TPDS LaTeX manuscript (IEEEtran compsoc)
+│   ├── main.pdf                         # Compiled 12-page IEEE TPDS preprint PDF
+│   ├── references.bib                   # 35 BibTeX references (systems, coherence, attention, theory)
+│   ├── validate_latex.py                # Automated IEEE TPDS pre-flight & LaTeX syntax validator
+│   ├── mesikv_tpds_overleaf.zip         # Self-contained Overleaf submission bundle (9 files)
+│   ├── README.md                        # Build instructions, author roster & TPDS checklist
 │   ├── theory/                          # IEEEtran appendix, full proofs, numerical & BFS model checker
 │   ├── results/theory_verification.json # 20,134 BFS states + 1,200 Theorem 1 + 10k Lemma 1 MC trials
 │   └── figures/                         # 5 vector PDFs + 300-DPI PNGs (fig1..fig5)
@@ -172,4 +179,18 @@ mesikv/
 ├── examples/
 │   └── quickstart_surgical_reconcile.py # Self-contained <0.5s CPU quickstart demo
 └── tests/                               # 17 unittest checks (unit, system, theorems & model checker)
+```
+
+---
+
+## Citation
+
+```bibtex
+@article{syed2026mesikv,
+  title   = {{MESI-KV}: Cross-Layer Directory Coherence and Attention-Taint-Bounded Invalidation Across Mutable Workspaces, Semantic Tool Caches, and Disaggregated {KV} Pools},
+  author  = {Syed, Mohammed Kamran and Rentala, Anudeep and Rahul, Somesh and Pai, Raghuram Malpe and Dara, Krishna Suman},
+  journal = {IEEE Transactions on Parallel and Distributed Systems (TPDS)},
+  year    = {2026},
+  url     = {https://github.com/batistado/mesikv}
+}
 ```

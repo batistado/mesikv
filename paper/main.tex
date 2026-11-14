@@ -1,0 +1,592 @@
+\documentclass[10pt,journal,compsoc]{IEEEtran}
+
+\ifCLASSOPTIONcompsoc
+  \usepackage[nocompress]{cite}
+\else
+  \usepackage{cite}
+\fi
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsfonts,amsthm}
+\usepackage{mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{url}
+\def\UrlBreaks{\do\/\do-\do\_\do.}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}[theorem]
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+\newcounter{alg}
+
+\newcommand{\MESIKV}{\textup{\textsc{MESI-KV}}}
+\newcommand{\Concord}{\textup{\textsc{Concord}}}
+\newcommand{\Leyline}{\textup{\textsc{Leyline}}}
+\newcommand{\PatchKV}{\textup{\textsc{PatchKV}}}
+\newcommand{\CoherenceBench}{\textup{\textsc{CoherenceBench-Agent}}}
+\newcommand{\RMSNorm}{\operatorname{RMSNorm}}
+\newcommand{\SwiGLU}{\operatorname{SwiGLU}}
+\newcommand{\SiLU}{\operatorname{SiLU}}
+\newcommand{\softmax}{\operatorname{softmax}}
+\newcommand{\Taint}{\operatorname{Taint}}
+\newcommand{\rothalf}{\operatorname{rot}_{\mathrm{half}}}
+\newcommand{\fl}{\operatorname{fl}}
+\newcommand{\osc}{\operatorname{osc}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+
+\pdfstringdefDisableCommands{%
+  \def\MESIKV{MESI-KV}%
+  \def\Concord{Concord}%
+  \def\Leyline{Leyline}%
+  \def\PatchKV{PatchKV}%
+  \def\CoherenceBench{CoherenceBench-Agent}%
+}
+
+\hyphenation{op-tical net-works semi-conduc-tor IEEE-Xplore Paged-Attention Flash-Attention Dis-aggre-gated}
+
+\begin{document}
+
+\title{MESI-KV: Cross-Layer Directory Coherence and Attention-Taint-Bounded Invalidation Across Mutable Workspaces, Semantic Tool Caches, and Disaggregated KV Pools}
+
+\author{Mohammed~Kamran~Syed,
+        Anudeep~Rentala,
+        Somesh~Rahul,\\
+        Raghuram~Malpe~Pai,
+        and~Krishna~Suman~Dara%
+\IEEEcompsocitemizethanks{%
+\IEEEcompsocthanksitem M.~K.~Syed (Corresponding Author) is an IEEE Independent Researcher, Mountain House, CA 95391, USA (e-mail: mohammedkamran.syed@ieee.org; ORCID: 0009-0009-9058-5375).
+\IEEEcompsocthanksitem A.~Rentala and S.~Rahul are IEEE Independent Researchers, Fremont, CA 94538, USA (e-mail: anudeep.rentala@ieee.org; someshrahul@ieee.org).
+\IEEEcompsocthanksitem R.~M.~Pai and K.~S.~Dara are IEEE Independent Researchers, Sunnyvale, CA 94086, USA (e-mail: raghuram.pai@ieee.org; krishna-suman.dara@ieee.org).
+\IEEEcompsocthanksitem Source code, formal proofs, and artifacts: \url{https://github.com/batistado/mesikv} and \url{https://huggingface.co/datasets/batistado/CoherenceBench-Agent}.}}
+
+\markboth{IEEE TRANSACTIONS ON PARALLEL AND DISTRIBUTED SYSTEMS}%
+{SYED ET AL.: MESI-KV: CROSS-LAYER DIRECTORY COHERENCE AND ATTENTION-TAINT-BOUNDED KV INVALIDATION}
+
+\IEEEtitleabstractindextext{%
+\begin{abstract}
+Distributed Large Language Model (LLM) serving stacks accelerate long-horizon coding and database agents by sharing Key-Value (KV) caches across worker pools and memoizing frequent tool outputs in semantic tool caches. When an external file, configuration manifest, or database row mutates mid-trajectory, these storage tiers lose coherence. Uncoordinated caches serve stale observations, full-flush mechanisms discard every downstream KV block, and local KV patching recomputes only the edited span while leaving memoized conclusions baked into later transformer Value vectors intact. We present MESI-KV, a cross-layer coherence protocol combining fine-grained Python abstract syntax tree, configuration, and SQLite row-version granules with a four-state lease directory, a 32-byte per-block wire header, an order-statistic calibrated attention-taint graph, and closed-form relative Rotary Position Embedding key rotation. We prove a layerwise Lipschitz output perturbation bound, an extreme-value scale-calibration law across model depths, and distributed commit-safety invariants verified across 20,134 model-checked concurrent states. On CoherenceBench-Agent across Qwen2.5-3B, Qwen2.5-7B, and Qwen2.5-Coder-14B, MESI-KV achieves 91.7 to 100.0 percent full-flush oracle agreement while retaining 71.6 to 89.1 percent of downstream KV tokens, outperforming local KV patching (0.0 to 16.7 percent) and eliminating stale multi-agent tool hits and collateral evictions.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Cache coherence, directory protocols, disaggregated KV-cache serving, large language model agents, rotary position embedding, attention taint analysis, distributed systems.
+\end{IEEEkeywords}}
+
+\maketitle
+\IEEEdisplaynontitleabstractindextext
+\IEEEpeerreviewmaketitle
+
+% ============================================================================
+\section{Introduction}\label{sec:intro}
+% ============================================================================
+
+Tool-using Large Language Model (LLM) agents execute multi-turn loops that read source repositories, query operational databases, inspect telemetry, and apply code patches~\cite{jimenez2024swebench,yao2024taubench,zheng2024sglang}. Modern serving stacks accelerate these loops through two complementary storage tiers: disaggregated Key-Value (KV) memory pools (\texttt{vLLM}~\cite{kwon2023vllm}, \texttt{SGLang}~\cite{zheng2024sglang}, \texttt{Mooncake}~\cite{qin2025mooncake}, \texttt{LMCache}~\cite{cheng2025lmcache}, \texttt{DistServe}~\cite{zhong2024distserve}, \texttt{FlashInfer}~\cite{ye2025flashinfer}) that share prefix blocks across workers, and semantic tool caches (\texttt{ToolCaching}~\cite{zhai2026toolcaching}) that bypass repeated tool invocations.
+
+Both caching tiers assume that historical tool observations remain valid for the lifetime of an agent session. In collaborative software engineering and database administration, external state mutates mid-trajectory: a peer agent updates a rate limit, a migration alters a table row, or a background script modifies a configuration file. Fig.~\ref{fig:arch_overview} illustrates the resulting cross-layer hazard over a 16-turn agent session. At Turn~2 (block $B_2$), the agent reads \texttt{RETRY\_CAP = 3}. Across Turns~3--5 and Turns~7--10, it inspects unrelated modules. At Turn~6 ($B_6$) and Turn~11 ($B_{11}$), the transformer either computes an intermediate timeout budget in a Chain-of-Thought (CoT) scratchpad or binds a latent symbol bridge across modules, baking the derived conclusion directly into the cached Value ($V$) tensors of $B_6$ and $B_{11}$~\cite{li2026notes}. When a collaborator writes \texttt{RETRY\_CAP = 10} on disk at Turn~15, existing serving engines fail in one of three ways:
+
+\begin{enumerate}
+  \item \emph{Stale Cache Blindness:} Standard \texttt{vLLM} Automatic Prefix Caching (APC), \texttt{LMCache}, and \texttt{ToolCaching} lack workspace dependency tracking. They return cached tool responses ($47.96\%$ mean stale hit rate in our multi-agent benchmark, rising to $60.19\%$ at $P{=}8$ concurrent agents) and stale KV prefixes, yielding $0.0\%$--$8.33\%$ post-mutation accuracy.
+  \item \emph{Nuclear Prefix Flushes:} Prompt-level staleness trackers such as \Concord~\cite{liu2026concord} detect the edited file at $B_2$ and refresh the prompt text, discarding $100\%$ of downstream KV tokens ($B_3 \dots B_{14}$). Because \Concord{} tracks whole files and tables, editing an unrelated helper function in the same file triggers $100\%$ false-positive collateral eviction of unaffected prefixes.
+  \item \emph{Poisoned Local KV Patching:} Selective KV editors such as \Leyline~\cite{ma2026leyline} and \PatchKV~\cite{yang2026patchkv} splice the updated span $B_2'$, apply a closed-form Rotary Position Embedding (RoPE)~\cite{su2024roformer} shift $R_\Delta$ to downstream keys, and recompute zero (\Leyline) or only adjacent (\PatchKV) suffix blocks. Because neither system tracks cross-block attention taint, downstream $V$ tensors at $B_6$ and $B_{11}$ remain poisoned with the stale value. Worse, stronger models exhibit an inverse scaling effect: stale answer retention under \Leyline{} and \PatchKV{} rises from $79.17\%$ on \texttt{Qwen2.5-3B} to $87.50\%$ on \texttt{Qwen2.5-7B} and $100.00\%$ on \texttt{Qwen2.5-Coder-14B} ($0.0\%$ post-mutation accuracy).
+\end{enumerate}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig1_architecture_overview.pdf}
+  \caption{\MESIKV{} three-tier architecture and surgical reconciliation workflow. Tier~1 extracts fine-grained Python AST symbol, configuration key, and SQLite row-version digests. Tier~2 coordinates four-state (\texttt{S}, \texttt{M}, \texttt{T}, \texttt{I}) coherence leases across semantic tool caches and disaggregated KV pools via 32-byte block headers. Tier~3 tracks scale-invariant attention taint over the upper-triangular block DAG so that mutating $B_2 \to B_2'$ triggers recomputation exclusively on $B_2'$ and tainted blocks ($B_6, B_{11}$) while clean distractor blocks ($85\%$--$90\%$ of KV memory) stay resident after closed-form $SO(2)$ relative RoPE key rotation $R_\Delta$.}
+  \label{fig:arch_overview}
+\end{figure*}
+
+To resolve this tradeoff, we adapt multiprocessor directory cache coherence---the classic Modified-Exclusive-Shared-Invalid (\texttt{MESI}) protocol~\cite{papamarcos1984mesi,sweazey1986mesi} and directory invalidation~\cite{censier1978directory,lenoski1992dash}---to cross-layer LLM agent serving. We present \MESIKV{}, a distributed coherence protocol and taint-bounded KV reconciliation engine with four contributions:
+
+\begin{enumerate}
+  \item \emph{Cross-Layer Directory and Granule Trackers (\S\ref{sec:architecture}):} We introduce fine-grained workspace trackers for Python Abstract Syntax Trees (ASTs), structured configurations, and live SQLite row triggers, linked to a four-state directory (\texttt{Shared}, \texttt{Modified-Pending}, \texttt{Tainted-Stale}, \texttt{Invalid}) with 64-bit epochs, write-invalidate fencing, compare-and-swap fill protection (\texttt{TC-CAS-Fill}), compare-and-validate (\texttt{CAV}) commit gating, and a 32-byte \texttt{MESIKVBlockHeader} ($0.00013\%$--$0.00068\%$ of FP16 block memory).
+  \item \emph{Order-Statistic Attention Taint and RoPE Splicing (\S\ref{sec:taint_algo}):} During prefill, \MESIKV{} accumulates pre-scaled FP32 block-to-block influence scalars without materializing $[N, N]$ attention matrices, removes clean recency and attention-sink floors using an extreme-value order-statistic calibration, propagates transitive taint across multi-hop block DAGs, and rotates retained suffix keys by exact signed integer RoPE shifts.
+  \item \emph{Formal Perturbation, Calibration, and Safety Bounds (\S\ref{sec:theory}):} We prove exact $SO(2)^{d_h/2}$ RoPE key-shift homomorphism and tight IEEE-754 FP16 rounding bounds (Proposition~\ref{prop:rope}), a closed-form layerwise Lipschitz perturbation bound $\|\hat{H}_T^{(L)} - H_T^{\text{oracle},(L)}\|_F \le C_L \tau_{\mathrm{kv}} + \varepsilon_{\mathrm{fp16}}(\Delta)$ with greedy token exactness (Theorem~\ref{thm:perturbation}), sub-Gamma extreme-value calibration across model scales (Lemma~\ref{lem:evt}), and distributed safety invariants verified over $20{,}134$ reachable concurrent states (Theorem~\ref{thm:distributed}).
+  \item \emph{\CoherenceBench{} and Multi-Scale Evaluation (\S\ref{sec:eval}):} Across 24 full-factorial 15--16-turn scenarios on \texttt{Qwen2.5-3B} and \texttt{7B} plus 12 balanced scenarios on \texttt{Qwen2.5-Coder-14B}~\cite{yang2024qwen25,hui2024qwen25coder}, \MESIKV{} achieves $91.67\%$--$100.00\%$ \Concord{} oracle agreement while saving $71.59\%$--$89.14\%$ of downstream KV tokens ($3.15\times$--$6.86\times$ prefill speedup). Across $P \in \{1, 2, 4, 8\}$ concurrent agents, \MESIKV{} sustains $0.00\%$ stale tool hits, $0.00\%$ poisoned commits, and $0.00\%$ collateral sibling evictions at $0.66~\mu\mathrm{s}$ median read-lease latency.
+\end{enumerate}
+
+The remainder of this paper is organized as follows. Section~\ref{sec:background} presents the block-partitioned Transformer model and empirical staleness anatomy. Section~\ref{sec:architecture} details \MESIKV{}'s three-tier architecture, protocol transitions, wire header, and online taint tracking. Section~\ref{sec:theory} establishes perturbation, extreme-value calibration, and concurrency invariants. Section~\ref{sec:eval} evaluates \CoherenceBench{} and multi-agent leases across three model scales. Section~\ref{sec:related} surveys related work, and Section~\ref{sec:conclusion} discusses limitations and concludes.
+
+% ============================================================================
+\section{System Model and Failure Anatomy}\label{sec:background}
+% ============================================================================
+
+\subsection{Block-Partitioned RoPE Transformer and Serving Tiers}
+We model an $L$-layer causal Pre-Norm Grouped-Query Attention (GQA) Transformer~\cite{ainslie2023gqa} with hidden width $d$, $H$ query heads, $H_{\mathrm{kv}}$ KV heads ($G = H / H_{\mathrm{kv}}$), head dimension $d_h = d / H \in 2\mathbb{N}$, RMSNorm~\cite{zhang2019rmsnorm}, SwiGLU feed-forward layers~\cite{shazeer2020glu}, and readout matrix $W_{\mathrm{lm}} \in \mathbb{R}^{|\mathcal{V}| \times d}$. A multi-turn agent context of length $N$ is partitioned into $M$ contiguous turn or chunk blocks $B_0, B_1, \dots, B_{M-1}$ followed by a query block $B_T \equiv B_M$, with maximum block length $b_{\max} := \max_{0 \le u \le M} |B_u|$. For token $j \in B_u$ at sequence position $p_j \in \mathbb{Z}_{\ge 0}$, let $z_j^{(\ell)} = \RMSNorm_{\gamma_{\mathrm{attn}}^{(\ell)}, \epsilon_{\mathrm{rms}}}(x_j^{(\ell-1)})$. Query and KV projections apply half-split RoPE $R(p_j, \theta)$ with frequencies $\theta_m = b^{-2m/d_h}$ ($0 \le m < d_h/2$) before caching $(k_j^{(\ell,\bar{h})}, v_j^{(\ell,\bar{h})})$ in the KV pool for KV head $\bar{h} = \lfloor (h - 1)/G \rfloor + 1$:
+\begin{equation}
+q_j^{(\ell,h)} = R(p_j, \theta) W_Q^{(\ell,h)} z_j^{(\ell)}, \quad
+k_j^{(\ell,\bar{h})} = R(p_j, \theta) W_K^{(\ell,\bar{h})} z_j^{(\ell)}.
+\label{eq:qkv_proj}
+\end{equation}
+Scaled dot-product causal attention weights $A_{j,i}^{(\ell,h)} = \softmax_{i \le j}(d_h^{-1/2}\langle q_j^{(\ell,h)}, k_i^{(\ell,\bar{h})}\rangle)$ aggregate cached values into $o_j^{(\ell,h)} = \sum_{i \le j} A_{j,i}^{(\ell,h)} v_i^{(\ell,\bar{h})}$, followed by output projection $W_O^{(\ell)}$, residual connection, and Pre-Norm $\SwiGLU^{(\ell)}$. The final layer applies $\RMSNorm_{\gamma_{\mathrm{final}}, \epsilon_{\mathrm{rms}}}$ to emit $H_T^{(L)}$ and greedy next-token logits $z_T = W_{\mathrm{lm}} h_T^{(L)}$.
+
+The distributed serving fabric comprises $P$ asynchronous agent workers interacting with three shared stores: (1) an external mutable workspace $\mathcal{W}$ (code repositories, configuration files, and SQLite databases decomposed into semantic granules $g \in \mathcal{G}$), (2) a shared semantic tool cache $\mathcal{TC}$ indexing tool responses by normalized query signatures, and (3) a disaggregated KV pool $\mathcal{KP}$ storing KV blocks indexed by prefix hashes.
+
+\subsection{Why Depth \texorpdfstring{$L \ge 2$}{L >= 2} Defeats Local KV Patching}
+During prefill of an early tool observation $B_s$ (projected via \eqref{eq:qkv_proj} and holding granule $g$) and a subsequent downstream block $B_m$ ($m > s$), causal attention at layer $\ell = 1$ reads $v_i^{(1,\bar{h})}$ from $B_s$ and combines it with $B_m$'s token embeddings. By layer $\ell = 2$, $B_m$'s hidden state $H_m^{(1)}$ already encodes derived conclusions from $B_s$, which are projected into $K_m^{(2)}$ and $V_m^{(2)}$ and persisted in $\mathcal{KP}$ across all remaining layers $\ell \in \{2, \dots, L\}$~\cite{li2026notes}.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig2_block_taint_profile.pdf}
+  \caption{Measured turn-by-turn block attention taint on \texttt{Qwen2.5-7B-Instruct} (\texttt{python\_ast} explicit CoT trajectories from \CoherenceBench{}). (a)~On a 1-hop trajectory (\texttt{PY05}), order-statistic calibration cleanly isolates the memoized reasoning block $B_8$ above $\tau_{\mathrm{kv}}^* = 0.12$ while suppressing false spikes on adjacent distractors $B_3$ and $B_{10}$ that exceed threshold under uncalibrated raw-max pooling. (b)~On a 2-hop transitive chain (\texttt{PY07}, $B_2 \to B_6 \to B_{11}$), 1-hop direct influence drops to $0.043$ at $B_{11}$ (missing the second hop), whereas transitive DAG propagation elevates $B_{11}$ alongside $B_6$ while keeping distractors $B_3$--$B_5$, $B_7$--$B_{10}$, and $B_{12}$--$B_{14}$ cold.}
+  \label{fig:block_taint}
+\end{figure*}
+
+Two distinct failure patterns emerge in real agent sessions:
+\begin{itemize}
+  \item \emph{Explicit CoT Scratchpad Memoization:} In Turn~8 ($B_8$), the agent generates a diagnostic note computing an intermediate constant from Turn~2 ($B_2$). Because the generated token text in $B_8$ explicitly contains the old numerical result, replacing $B_2 \to B_2'$ and rotating RoPE keys on $B_3 \dots B_{14}$ leaves the old number intact both lexically and in $V_8$.
+  \item \emph{Latent Symbol-Bridge Memoization:} Even when downstream block $B_m$ contains \emph{zero numerical literals} and its tokens remain bit-for-bit identical after mutation (e.g., mapping \texttt{TIMEOUT = cfg.RETRY\_CAP * 4}), Layer~2--$L$ attention writes the old value of \texttt{RETRY\_CAP} into $V_m^{(2\dots L)}$. Splicing $B_2 \to B_2'$ without recomputing $B_m$ causes the final query $B_T$ to attend to $B_m$'s stale $V$-vectors and output the pre-mutation value.
+\end{itemize}
+
+Fig.~\ref{fig:block_taint} shows empirical measurements of both effects on \texttt{Qwen2.5-7B-Instruct}. Uncalibrated maximum influence flags clean distractors such as $B_3$ and $B_{10}$ due to positional recency spikes and tail inflation over $L \times H$ heads. Conversely, 1-hop direct influence misses the second reasoning turn $B_{11}$ in a 2-hop chain ($B_2 \to B_6 \to B_{11}$). \MESIKV{} resolves both pathologies simultaneously.
+
+% ============================================================================
+\section{MESI-KV Architecture and Protocol}\label{sec:architecture}
+% ============================================================================
+
+\subsection{Tier 1: Fine-Grained Workspace Granule Trackers}
+Coarse file-modification watchers invalidate every cached prefix referencing a module whenever an unrelated function, comment, or database row changes. \MESIKV{} extracts deterministic 16-hex-character SHA-256 digests over sub-file semantic granules $g \in \mathcal{G}$ across three workspace backends:
+\begin{itemize}
+  \item \emph{Python AST Symbol Tracker (\texttt{PythonASTGranuleTracker}):} Parses source modules via \texttt{ast.parse}, canonicalizes AST subtrees per top-level assignment, \texttt{def}, \texttt{async def}, or \texttt{class} definition with \texttt{ast.dump(..., include\_attributes=False)}, and indexes each symbol under \texttt{py::<path>::<symbol>}. Comment-only edits or sibling-function modifications leave target symbol digests untouched.
+  \item \emph{Structured Config Tracker (\texttt{StructuredConfigGranuleTracker}):} Parses \texttt{.env}, JSON, and TOML/YAML-style manifests into canonical per-key digests (\texttt{cfg::<path>::<key>}), isolating single-parameter changes.
+  \item \emph{Live SQLite Row-Version Triggers (\texttt{SQLiteRowGranuleTracker}):} Attaches \texttt{AFTER INSERT}, \texttt{AFTER UPDATE}, and \texttt{AFTER DELETE} triggers on operational tables to maintain a \texttt{\_mesikv\_row\_versions(table\_name, pk, version, row\_sha256)} ledger under WAL mode, exposing per-row granules \texttt{sql::<table>::<pk>} with monotonic integer versions.
+\end{itemize}
+
+\subsection{Tier 2: Four-State Directory, Wire Header, and Serving Hooks}
+Inspired by hardware MESI coherence~\cite{papamarcos1984mesi,sweazey1986mesi} and directory protocols~\cite{censier1978directory,lenoski1992dash}, the central controller \texttt{MESIKVDirectory} tracks every granule $g \in \mathcal{G}$ with a monotonically increasing 64-bit integer \texttt{lease\_epoch} $e_{\mathrm{curr}}(g)$, an optional single-writer lease holder $\mathrm{writer}(g) \in \{\bot\} \cup [P]$, a directory state $\sigma \in \{\mathrm{S}, \mathrm{M}, \mathrm{T}, \mathrm{I}\}$, and exact inverse sharer sets $\mathrm{tool\_sharers}(g) \subseteq \mathcal{TC}$ and $\mathrm{kv\_sharers}(g) \subseteq \mathcal{KP}$.
+
+\begin{table*}[!t]
+\centering
+\caption{Atomic Transitions of the Distributed \MESIKV{} Cross-Layer Coherence Protocol}
+\label{tab:protocol}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{p{3.9cm}p{4.7cm}p{8.2cm}}
+\toprule
+\textbf{Protocol Operation} & \textbf{Atomic Directory Guard} & \textbf{Directory, Cache, and Epoch Action} \\
+\midrule
+\texttt{ReadToolHit}$(p, k)$ & $\sigma_{\mathrm{tc}}(E_k){=}\mathrm{S} \land \forall g{\in}\mathcal{R}(k): \mathrm{writer}(g){=}\bot$ & Return cached tool payload at $e_{\mathrm{snap}}$; advance agent observed epoch $e_{\mathrm{seen}}(p,g) \leftarrow \max(e_{\mathrm{seen}}(p,g), e_{\mathrm{snap}}(g))$. \\
+\texttt{BeginReadToolMiss}$(p, k)$ & $\sigma_{\mathrm{tc}}(E_k){=}\mathrm{I} \lor \exists g{\in}\mathcal{R}(k): \mathrm{writer}(g){\ne}\bot$ & Snapshot pre-read epoch $e_{\mathrm{read}}(g) \leftarrow e_{\mathrm{curr}}(g)$ prior to querying external workspace $\mathcal{W}[g]$. \\
+\texttt{FinishReadToolFill}$(p, k)$ & Agent $p$ completes async read with $e_{\mathrm{read}}$ & \textbf{TC-CAS-Fill:} Install $E_k$ with $\sigma_{\mathrm{tc}}{\leftarrow}\mathrm{S}$ iff $\forall g{\in}\mathcal{R}(k): e_{\mathrm{read}}(g){=}e_{\mathrm{curr}}(g) \land \mathrm{writer}(g){=}\bot$; else bypass cache. \\
+\texttt{ReuseSharedKV}$(p, B_u)$ & $\sigma_{\mathrm{kv}}(B_u){=}\mathrm{S} \land \mathrm{writer}{=}\bot \land e_{\mathrm{cached}}{\ge}e_{\mathrm{seen}}$ & Adopt block $B_u$ from disaggregated pool $\mathcal{KP}$ without prefill recomputation. \\
+\texttt{BeginWriteGranule}$(p, G_w)$ & $\forall g{\in}G_w: \mathrm{writer}(g){=}\bot$ in $\prec$-order & Acquire exclusive \texttt{Modified-Pending (M)} leases $\mathrm{writer}(g) \leftarrow p$ strictly in global total order $(\mathcal{G}, \prec)$. \\
+\texttt{CommitWriteGranule}$(p, g)$ & $\mathrm{writer}(g){=}p$ & \textbf{Write-Invalidate Fence:} Set $\sigma_{\mathrm{tc}}{\leftarrow}\mathrm{I}$ for $\mathrm{tool\_sharers}(g)$; mark source KV blocks $\mathrm{I}$ and tainted blocks ($\Taint > \tau_{\mathrm{kv}}$) $\mathrm{T}$; then bump $e_{\mathrm{curr}}(g) \leftarrow e{+}1$ and release $\mathrm{writer}(g){\leftarrow}\bot$. \\
+\texttt{SurgicalReconcile}$(p)$ & $\exists B_u{\in}\mathrm{Prefix}(p): \sigma_{\mathrm{kv}}(B_u){\in}\{\mathrm{I},\mathrm{T}\}, \mathrm{writer}{=}\bot$ & Recompute source blocks $\mathrm{I}$ and tainted blocks $\mathcal{D}(\tau_{\mathrm{kv}})$ in DAG order; rotate clean $\mathrm{S}$ keys by $\widehat{R}_\Delta$; set $e_{\mathrm{cached}}{\leftarrow}e_{\mathrm{curr}}$ and $\sigma_{\mathrm{kv}}{\leftarrow}\mathrm{S}$. \\
+\texttt{AttemptActionCommit}$(p, a_T)$ & Agent $p$ proposes external commit $a_T$ & \textbf{Compare-And-Validate (CAV):} Require $\mathrm{writer}(g){=}\bot$ and $e_{\mathrm{cached}}(B_u,g){=}e_{\mathrm{curr}}(g)$ whenever $g{\in}\mathcal{R}(B_u) \lor \Taint(B_u,g){>}\tau_{\mathrm{act}}$; else abort and reconcile. \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:protocol} specifies the eight atomic directory transitions that close three concurrency races:
+\begin{enumerate}
+  \item \emph{Write-Invalidate Fencing:} On commit, \texttt{CommitWriteGranule} sets all dependent semantic tool entries to \texttt{Invalid (I)}, marks direct-reader KV blocks (\texttt{I}) and downstream tainted KV blocks (\texttt{T}), and only then increments $e_{\mathrm{curr}}(g)$ and releases $\mathrm{writer}(g)$. No subsequent \texttt{ReadToolHit} can observe pre-mutation state.
+  \item \emph{Async TOCTOU Fill Fencing (\texttt{TC-CAS-Fill}):} When an agent misses the tool cache, reads $\mathcal{W}[g]$ slowly, and finishes after another agent commits a mutation to $g$, blindly writing the fetched payload into $\mathcal{TC}$ would resurrect stale data. \texttt{FinishReadToolFill} compares its pre-read epoch snapshot $e_{\mathrm{read}}(g)$ against $e_{\mathrm{curr}}(g)$ and aborts cache insertion on mismatch.
+  \item \emph{Compare-And-Validate (\texttt{CAV}) Action Gating:} Before an agent executes a side-effecting action (code write, shell command, SQL commit) conditioned on its prefix, \texttt{AttemptActionCommit} checks that no block in the prefix either read a stale granule or holds transitive taint above commit threshold $\tau_{\mathrm{act}}$ relative to any uncommitted or newer epoch. If validation fails, the serving gateway returns HTTP~409 (\texttt{RECONCILE\_REQUIRED}) until \texttt{SurgicalReconcile} completes. Multi-granule writes acquire leases along a strict total order $(\mathcal{G}, \prec)$, preventing cyclic-wait deadlocks.
+\end{enumerate}
+
+To carry coherence state across disaggregated KV pools without bloating RDMA payloads, each 128-token KV chunk prepends a fixed 32-byte \texttt{MESIKVBlockHeader} packed in network byte order (\texttt{!QIHhBBHfQ}): 8-byte \texttt{lease\_epoch}, 4-byte \texttt{block\_id}, 2-byte \texttt{token\_count}, signed 2-byte pending \texttt{rope\_delta}, 1-byte \texttt{CoherenceState}, 1-byte \texttt{hop\_depth}, 2-byte \texttt{reserved\_flags}, 4-byte float32 \texttt{max\_taint}, and 8-byte 64-bit \texttt{granule\_bloom} summary. Against a 128-token FP16 KV block, 32~bytes represent $0.00068\%$ overhead on \texttt{Qwen2.5-3B} ($4.50~\mathrm{MiB}$), $0.00044\%$ on \texttt{Qwen2.5-7B} ($7.00~\mathrm{MiB}$), and $0.00013\%$ on \texttt{Qwen2.5-Coder-14B} ($24.00~\mathrm{MiB}$), remaining under $0.025\%$ even per individual transformer layer.
+
+\MESIKV{} integrates into existing serving engines via three zero-CUDA adapters (\texttt{mesikv/vllm\_lmcache\_hooks.py}): \texttt{MESIKVPrefixHashSalt} computes a deterministic BLAKE2b \texttt{extra\_salt} strictly over the canonical \texttt{(granule\_id, version\_hash)} pairs in each block's read set for \texttt{vLLM} APC; \texttt{LMCacheCoherentConnector} wraps remote chunk \texttt{get}/\texttt{put} calls with 32-byte header checks and taint callbacks; and \texttt{MESIKVHTTPMiddleware} propagates \texttt{X-MESIKV-Epoch} and \texttt{X-MESIKV-Granules} headers to enforce \texttt{CAV} gating at tool gateways.
+
+\subsection{Tier 3: Online Order-Statistic Taint and RoPE Splicing}\label{sec:taint_algo}
+During initial prefill, \texttt{OnlineAttentionTaintTracker} measures how strongly block $B_u$ depends on prior block $B_m$ ($0 \le m < u \le M - 1$) across layer $\ell \in [L]$ and query head $h \in [H]$:
+\begin{equation}
+R^{(\ell,h)}_{u,m} := \frac{\sum_{j \in B_u} \sum_{i \in S_m} A_{j,i}^{\mathrm{pre},(\ell,h)} \big\|v_i^{\mathrm{pre},(\ell,\bar{h})}\big\|_2}{\sum_{j \in B_u} \big\|o_j^{\mathrm{pre},(\ell,h)}\big\|_2 + \varepsilon},
+\label{eq:raw_influence}
+\end{equation}
+where $S_m \subseteq B_m$ denotes the semantic payload token span of block $B_m$ (excluding chat-template delimiters such as \texttt{<|im\_start|>} that act as positional attention sinks) and $\varepsilon = 10^{-6}$. Storing only the $O(L H M^2)$ scalar numerators and $O(L H M)$ denominators avoids retaining $L$ dense $[N, N]$ attention matrices in GPU memory. On \texttt{Qwen2.5-7B-Instruct}, Layer~0 \texttt{q\_proj} biases can reach large magnitudes where unscaled FP16 $Q K^\top$ dot products overflow $65{,}504$; our tracker pre-scales queries in FP32 (\texttt{q.float() * scaling}) prior to computing per-layer softmax block mass, eliminating all overflow NaNs with under $25~\mathrm{MiB}$ peak scratch memory.
+
+Raw extreme-value pooling $\max_{\ell, h} R^{(\ell,h)}_{u,m}$ becomes progressively noisier on larger models as $M_{LH} = L \cdot H$ increases from $576$ (\texttt{Qwen2.5-3B}) to $784$ (\texttt{Qwen2.5-7B}) and $1{,}920$ (\texttt{Qwen2.5-Coder-14B}). Our calibrated estimator \texttt{compute\_calibrated\_influence\_matrix} removes two systematic background components per head $(\ell, h)$: the row median across prior non-system blocks $\mathrm{row\_bg}_{\ell,h}(u) = \mathrm{median}_{1 \le s' < u} R^{(\ell,h)}_{u, s'}$ (global attention-sink heads), and the lag-$d$ ($d = u - s$) median across all transitions of equal block distance $\mathrm{lag\_bg}_{\ell,h}(d) = \mathrm{median}_{u'} R^{(\ell,h)}_{u', u'-d}$ (RoPE positional recency heads). Taking the $q{=}0.995$ order statistic across the $LH$ clamped excesses and applying the sub-Gaussian extreme-value width factor from Lemma~\ref{lem:evt} yields the calibrated block influence:
+\begin{align}
+\tilde{\mathcal{I}}(B_u \leftarrow B_m) &:= \eta_{LH} \cdot \mathrm{Quantile}_{0.995}^{\ell,h}\!\Big[\big(R^{(\ell,h)}_{u,m} - \mathrm{bg}^{(\ell,h)}_{u,m}\big)_+\Big],
+\label{eq:calibrated_inf}
+\end{align}
+where $\mathrm{bg}^{(\ell,h)}_{u,m} = \max(\mathrm{row\_bg}_{\ell,h}(u), \mathrm{lag\_bg}_{\ell,h}(u-m))$, $\eta_{LH} = \min\!\big(1, \sqrt{\ln(576) / \ln(L H)}\big)$, and $R^{(\ell,h)}_{u,m}$ is given by \eqref{eq:raw_influence}. Transitive taint from mutated source blocks $B_s$ ($g \in \mathcal{R}(B_s)$) propagates in one topological sweep over $u = s+1, \dots, M-1$:
+\begin{align}
+\Taint(B_u, g) &:= \max_{B_s : g \in \mathcal{R}(B_s)} \Big(\tilde{\mathcal{I}}(B_u \leftarrow B_s) \nonumber \\
+&\qquad + \max_{s < m < u} \tilde{\mathcal{I}}(B_u \leftarrow B_m) \cdot \Taint(B_m, g)\Big),
+\label{eq:taint_dag}
+\end{align}
+using the excess scores $\tilde{\mathcal{I}}$ computed in \eqref{eq:calibrated_inf}.
+
+When granule $g$ mutates ($B_s \to B_s'$, signed token shift $\Delta = |B_s'| - |B_s|$), \texttt{MESIKVReconciler} (Algorithm~\ref{alg:reconcile}) partitions downstream blocks into tainted ($\mathcal{D}(\tau_{\mathrm{kv}}) = \{B_u : \Taint(B_u, g) > \tau_{\mathrm{kv}}\}$) and clean ($B_c \notin \mathcal{D}(\tau_{\mathrm{kv}})$). Clean prefixes $B_{<s}$ remain resident untouched. Mutated source blocks $B_s'$ and tainted blocks in $\mathcal{D}(\tau_{\mathrm{kv}})$ are recomputed in topological order (re-prefilling passive blocks and re-decoding tainted CoT assistant blocks), while clean blocks $B_c$ keep their cached Value tensors intact and shift their cached Key tensors in-place using mixed-precision relative RoPE rotation:
+\begin{align}
+\widehat{R}_\Delta(k) &:= \fl_{16}\!\Big(\cos(\Delta D_\Theta)\fl_{32}(k) \nonumber \\
+&\qquad + \sin(\Delta D_\Theta)\rothalf(\fl_{32}(k))\Big),
+\label{eq:rope_shift_kernel}
+\end{align}
+where $\rothalf([k^{(1)}; k^{(2)}]) = [-k^{(2)}; k^{(1)}]$ and $D_\Theta = \operatorname{diag}(\theta, \theta)$.
+
+\begin{figure}[!t]
+\centering
+\fbox{\begin{minipage}{0.95\columnwidth}
+\footnotesize
+\refstepcounter{alg}\label{alg:reconcile}%
+\textbf{Algorithm~\thealg:} Surgical KV Reconciliation (\texttt{MESIKVReconciler})\\[2pt]
+\textbf{Input:} Cached prefix $(K_{0:M-1}, V_{0:M-1})$, block descriptors $\{B_u\}$, mutated granules $\mathcal{G}_{\Delta}$, directory $\mathrm{Dir}$, threshold $\tau_{\mathrm{kv}}$.\\
+\textbf{Output:} Coherent KV cache $(K', V')$ aligned with workspace epoch.\\
+\vspace{-6pt}
+\begin{enumerate}\setlength\itemsep{1pt}
+  \item \textbf{Identify Sources:} $\mathcal{S} \leftarrow \{u : \mathcal{R}(B_u) \cap \mathcal{G}_\Delta \neq \emptyset\}$; let $s_{\min} \leftarrow \min \mathcal{S}$.
+  \item \textbf{Propagate Taint:} Compute $\Taint(B_u, g)$ via \eqref{eq:taint_dag} for $u > s_{\min}$.
+  \item \textbf{Partition Suffix:} $\mathcal{D} \leftarrow \{u > s_{\min} : \max_{g \in \mathcal{G}_\Delta}\Taint(B_u,g) > \tau_{\mathrm{kv}}\}$.
+  \item \textbf{Retain Prefix:} Copy $K_{0:s_{\min}-1}, V_{0:s_{\min}-1}$ verbatim; set $\Delta_{\mathrm{acc}} \leftarrow 0$.
+  \item \textbf{For} $u = s_{\min}, \dots, M-1$ \textbf{do}:
+  \begin{itemize}\setlength\itemsep{0pt}
+    \item \textbf{If} $u \in \mathcal{S} \cup \mathcal{D}$: Re-prefill (or re-decode CoT if assistant note) block $B_u'$ against $(K'_{<u}, V'_{<u})$ at updated offset $+\Delta_{\mathrm{acc}}$; accumulate $\Delta_{\mathrm{acc}} \leftarrow \Delta_{\mathrm{acc}} + (|B_u'| - |B_u|)$.
+    \item \textbf{Else} (clean block $B_u$): Retain $V_u$ verbatim; apply $\widehat{R}_{\Delta_{\mathrm{acc}}}(K_u)$ via \eqref{eq:rope_shift_kernel} if $\Delta_{\mathrm{acc}} \neq 0$.
+  \end{itemize}
+  \item \textbf{Promote Lease:} Update 32-B headers to $e_{\mathrm{curr}}(g)$ and state $\mathrm{S}$.
+\end{enumerate}
+\end{minipage}}
+\end{figure}
+
+% ============================================================================
+\section{Formal Perturbation, Calibration, and Safety Bounds}\label{sec:theory}
+% ============================================================================
+
+We summarize four analytical results establishing algebraic and floating-point fidelity of key rotation, end-to-end hidden-state perturbation bounds under surgical recomputation, scale invariance of $\tau_{\mathrm{kv}}$, and concurrent protocol safety. Concise supporting proofs appear in Appendix~\ref{app:proofs} and full executable verification lives in \texttt{tests/test\_theorems.py}.
+
+\begin{proposition}[Relative RoPE Group Homomorphism and FP16 Bound]
+\label{prop:rope}
+Let $d_h \in 2\mathbb{N}$, base $b > 1$, and $\theta_m = b^{-2m/d_h}$ ($0 \le m < d_h/2$). Then:
+\begin{enumerate}
+  \item For all $p \in \mathbb{Z}_{\ge 0}$ and signed $\Delta \in \mathbb{Z}$ ($p + \Delta \ge 0$), $R(p, \theta)$ is orthogonally conjugate to $SO(2)^{d_h/2}$ and satisfies $R(p + \Delta, \theta) = R(\Delta, \theta) R(p, \theta)$, preserving $\|R(\Delta, \theta) k\|_2 = \|k\|_2$ and relative inner products $\langle R(q + \Delta, \theta)\tilde{q}, R(\Delta, \theta)k(p)\rangle = \tilde{q}^\top R(p - q, \theta)\tilde{k}$ with zero algebraic error.
+  \item Under IEEE-754 binary16 ($u_{16} = 2^{-11}$) and binary32 ($u_{32} = 2^{-24}$) arithmetic~\cite{ieee754_2019,higham2002accuracy}, the mixed-precision shift kernel $\widehat{R}_\Delta(k)$ in \eqref{eq:rope_shift_kernel} obeys
+  \begin{align}
+  \big\|\widehat{R}_\Delta(k) - R(\Delta, \theta) k\big\|_2
+    &\le \big(u_{16} + 3.01\sqrt{2}\, u_{32}\big)\|k\|_2 \nonumber \\
+    &\le \sqrt{2}\, u_{16}\|k\|_2.
+  \label{eq:prop1_bound}
+  \end{align}
+\end{enumerate}
+\end{proposition}
+
+Proposition~\ref{prop:rope} explains our empirical FP16 measurement on \texttt{Qwen2.5} key tensors ($[1, H_{\mathrm{kv}}, 64, 128]$): extreme standard-normal coordinates fall in the binade $[4, 8) = [2^2, 2^3)$, where $1\,\mathrm{ULP}_{16} = 2^{-8} = 0.00390625$, matching observed \texttt{apply\_rope\_delta} error to eight decimal places.
+
+Next, consider mutating block $B_s \to B_s'$ with shift $\Delta = |B_s'| - |B_s|$ (where either $s = 0$ with arbitrary $\Delta \in \mathbb{Z}$, or $s \in \{0, \dots, M-1\}$ with $\Delta = 0$) and minimum pre-mutation value norm $v_{\min} := \min_{\ell,\bar{h},i}\|v_i^{\mathrm{pre},(\ell,\bar{h})}\|_2 > 0$. Define the spectral/norm per-layer constants $\beta_X^{(\ell,h)} := \|W_X^{(\ell,h)}\|_2 \|\gamma_{\mathrm{attn}}^{(\ell)}\|_\infty \sqrt{d}$ ($X{\in}\{Q, K, V\}$), RMSNorm secant constant $L_{\mathrm{rms},\bullet}^{(\ell)} := \frac{2\|\gamma_\bullet^{(\ell)}\|_\infty}{r_{\min,\bullet}^{(\ell)} + \sqrt{\epsilon_{\mathrm{rms}}}}$ (where $r(x) = \sqrt{\frac{1}{d}\|x\|_2^2 + \epsilon_{\mathrm{rms}}}$), global pre-RMSNorm SwiGLU gain $\alpha_{\mathrm{mlp}}^{(\ell)} := 1 + L_{\mathrm{SwiGLU}}^{(\ell)} L_{\mathrm{rms,mlp}}^{(\ell)}$, attention context/self Lipschitz constants $L_{\mathrm{attn,ctx}}^{(\ell)}, L_{\mathrm{attn,self}}^{(\ell)}$, and direct/indirect taint-coupling gains $\Gamma_{\mathrm{dir}}^{(\ell)}, \Gamma_{\mathrm{ind}}^{(\ell)}$ (explicitly formulated in Appendix~\ref{app:proofs}).
+
+\begin{theorem}[Transitive Output Perturbation and Margin Exactness]
+\label{thm:perturbation}
+Let \MESIKV{} recompute $B_s'$ plus $\mathcal{D}(\tau_{\mathrm{kv}}) = \{B_u : u > s, \Taint(B_u, g) > \tau_{\mathrm{kv}}\}$ in topological order while keeping clean blocks $B_c \notin \mathcal{D}(\tau_{\mathrm{kv}})$ with $\widehat{R}_\Delta$-shifted keys. Define the coupled recursion ($\tilde{C}_0 = \bar{C}_0 = 0$, $(M-2)_+ = \max(0, M-2)$):
+\begin{align}
+\tilde{C}_\ell &= \alpha_{\mathrm{mlp}}^{(\ell)}\Big[\big(1 + L_{\mathrm{attn,self}}^{(\ell)}\big)\tilde{C}_{\ell-1} \nonumber \\
+  &\qquad + \max\!\big(\Gamma_{\mathrm{dir}}^{(\ell)},\; (M-2)_+\Gamma_{\mathrm{ind}}^{(\ell)}\tilde{C}_{\ell-1}\big)\Big], \label{eq:ctilde_main} \\
+\bar{C}_\ell &= \alpha_{\mathrm{mlp}}^{(\ell)}\Big[\big(1 + L_{\mathrm{attn,self}}^{(\ell)}\big)\bar{C}_{\ell-1} \nonumber \\
+  &\qquad + L_{\mathrm{attn,ctx}}^{(\ell)}\max\!\big(\tilde{C}_{\ell-1}, \bar{C}_{\ell-1}\big)\Big], \label{eq:cbar_main}
+\end{align}
+for $\ell = 1, \dots, L$, and $C_L := L_{\mathrm{rms,final}} \bar{C}_L$. Then:
+\begin{enumerate}
+  \item \emph{Hidden-State Bound:} Governing the layerwise error propagation \eqref{eq:ctilde_main}--\eqref{eq:cbar_main}, terminal query representations obey
+  \begin{equation}
+  \big\|\hat{H}_T^{(L)} - H_T^{\mathrm{oracle},(L)}\big\|_F \le C_L \cdot \tau_{\mathrm{kv}} + \varepsilon_{\mathrm{fp16}}(\Delta),
+  \label{eq:thm1_main}
+  \end{equation}
+  where $\varepsilon_{\mathrm{fp16}}(\Delta) = O(u_{16})$ vanishes in exact arithmetic, and $\bar{C}_1 = C_1 = 0$ identically.
+  \item \emph{Corollary 1.1 (Greedy Logit Margin):} Whenever the oracle top-1 vs.\ top-2 logit margin satisfies
+  \begin{equation}
+  \gamma_T := z_{(1)}^{\mathrm{oracle}} - z_{(2)}^{\mathrm{oracle}} > 2\|W_{\mathrm{lm}}\|_2(C_L\tau_{\mathrm{kv}}{+}\varepsilon_{\mathrm{fp16}}(\Delta)),
+  \label{eq:margin_main}
+  \end{equation}
+  bound~\eqref{eq:thm1_main} guarantees that surgical reconciliation emits the exact greedy token of full \Concord{} recomputation under~\eqref{eq:margin_main}.
+\end{enumerate}
+\end{theorem}
+
+Theorem~\ref{thm:perturbation} explains two empirical behaviors directly. First, $C_1 = 0$ proves mathematically why memoized KV poisoning requires depth $L \ge 2$: at Layer~1, clean-block $K$ and $V$ vectors depend solely on local token embeddings, which Proposition~\ref{prop:rope} rotates algebraically without error; staleness enters at Layer~2 after Layer-1 attention writes upstream observations into downstream hidden states. Second, when an interior block $s > 0$ undergoes a length-changing edit ($\Delta \neq 0$), rotating clean suffix blocks by $+\Delta$ aligns all suffix-to-suffix relative distances while shifting prefix-to-suffix distances ($p < s$ to $c > s$) by $\Delta$, introducing an additive Frobenius drift bounded by $\|R(\Delta,\theta) - I_{d_h}\|_2 \max_c \sum_{p < s} \mathcal{I}(B_c \leftarrow B_p)$ that raises hidden $\|\Delta H\|_F$ without degrading greedy token accuracy (\S\ref{sec:eval}).
+
+\begin{lemma}[Extreme-Value Order-Statistic Calibration]
+\label{lem:evt}
+Let $Z_{\ell,h} := R^{(\ell,h)}_{u,s}$ for a clean unrelated distractor block $B_u$ ($\mathcal{H}_0$) satisfy the $(\sigma_0^2, c_0)$-sub-Gamma cumulant bound $\ln\E[e^{\lambda(Z_{\ell,h} - \mu_0)}] \le \frac{\lambda^2 \sigma_0^2}{2(1 - c_0\lambda)}$ for $\lambda \in (0, 1/c_0)$~\cite{boucheron2013concentration}. Then:
+\begin{enumerate}
+  \item Under any dependence across layers and heads, $\E_{\mathcal{H}_0}[\max_{\ell,h} Z_{\ell,h}] \le \mu_0 + \sigma_0\sqrt{2\ln(LH)} + c_0\ln(LH)$ (and $\asymp \mu_0 + \sigma_0\sqrt{2\ln(LH)}$ in the Gaussian i.i.d.\ limit).
+  \item Defining $\beta(L, H) := \mu_0 + \sigma_0\sqrt{2\ln(LH)} + c_0\ln(LH)$ and excess score $\tilde{\mathcal{I}} := \max(0, \max_{\ell,h} Z_{\ell,h} - \beta(L,H))$, for any $\delta \in (0, 1)$ and \textbf{arbitrary cross-layer/cross-head correlation}, setting $\tau_{\mathrm{kv}}(L,H;\delta) := \mu_0 + \sigma_0\sqrt{2\ln(LH/\delta)} + c_0\ln(LH/\delta)$ and $\tilde{\tau}_{\mathrm{kv}}(\delta) := \sigma_0\sqrt{2\ln(1/\delta)} + c_0\ln(1/\delta)$ guarantees $\Prob_{\mathcal{H}_0}(\tilde{\mathcal{I}} > \tilde{\tau}_{\mathrm{kv}}(\delta)) \le \delta$.
+\end{enumerate}
+\end{lemma}
+
+\begin{theorem}[Distributed \MESIKV{} Coherence and Complexity]
+\label{thm:distributed}
+Under any asynchronous interleaving of $P$ agents executing Table~\ref{tab:protocol} with $\tau_{\mathrm{kv}} \le \tau_{\mathrm{act}}$, every reachable global state satisfies:
+\begin{enumerate}
+  \item \emph{Invariant I1 (Zero Stale Semantic-Cache Hits):} Every \texttt{ReadToolHit} returns epoch $e_{\mathrm{snap}}(g) = e_{\mathrm{curr}}(g)$ (never observing stale data after a committed write), and agent observed epochs $e_{\mathrm{seen}}(p,g)$ are monotonically non-decreasing~\cite{lamport1979sequential,herlihy1990linearizability}.
+  \item \emph{Invariant I2 (Taint-Bounded Commit Safety):} No agent commits an action $a_T$ conditioned on a prefix containing any block $B_u$ with $e_{\mathrm{cached}}(B_u,g) < e_{\mathrm{curr}}(g)$ and $(g \in \mathcal{R}(B_u) \lor \Taint(B_u,g) > \tau_{\mathrm{act}})$.
+  \item \emph{Invariant I3 (Deadlock-Freedom and Complexity):} Canonical $\prec$-ordered write leases are acyclic and deadlock-free; invalidation visits $O(|\operatorname{sharers}(g)|)$ directory entries; and surgical reconciliation scales in prefill FLOPs as $O((|\mathcal{S}(g)| + |\mathcal{D}(\tau_{\mathrm{kv}})|)/M)$ relative to \Concord{} full-prefix flush.
+\end{enumerate}
+\end{theorem}
+
+\begin{table}[!t]
+\centering
+\caption{Executable CPU Verification and Exhaustive BFS Model-Checking Summary (\texttt{tests/test\_theorems.py})}
+\label{tab:theory_verify}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{p{1.9cm}p{4.7cm}r}
+\toprule
+\textbf{Result} & \textbf{Verification Scope} & \textbf{Viol.} \\
+\midrule
+Proposition~\ref{prop:rope} & $d_h{=}128$, 13 shifts $\Delta \in [-63, 128]$; \texttt{FP64} err $6.64{\times}10^{-14}$; \texttt{FP16} max ratio $0.3825$ vs.\ bound & \textbf{0} \\
+Theorem~\ref{thm:perturbation} & $200$ trajectories $\times 6~\tau_{\mathrm{kv}}$ ($1{,}200$ runs, \texttt{FP64}/\texttt{FP16}); $C_1{=}0$; $524$/$460$ certified greedy matches & \textbf{0} \\
+Lemma~\ref{lem:evt} & $10{,}000$ MC trials ($LH \in [576, 5120]$, $\delta{=}0.05$): raw FPR $9.1\%{\to}57.6\%$ vs.\ calibrated $0.41\%$--$0.49\%$ & \textbf{0} \\
+Theorem~\ref{thm:distributed} & Exhaustive BFS: $P{=}2, e_{\max}{=}3$ ($15{,}124$ states) + $P{=}3, e_{\max}{=}1$ ($5{,}010$ states) = $20{,}134$ states & \textbf{0} \\
+Mutants M1--M3 & No fence ($434$ I1), no \texttt{TC-CAS-Fill} ($388$ I1), no taint gate ($70$ I2), unordered leases ($2$ deadlocks) & \textbf{4/4} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Solving the cross-layer hazards highlighted in Section~\ref{sec:intro}, Table~\ref{tab:theory_verify} summarizes our CPU verification harness (\texttt{verify\_theorems\_numerically.py}). In addition to checking $1{,}200$ multi-layer GQA trajectories and $20{,}134$ reachable concurrent protocol states ($82{,}319$ transitions) with zero invariant violations, four deliberate bug-injection mutants verify model-checker sensitivity, including a 5-step asynchronous two-agent Time-of-Check-to-Time-of-Use (\texttt{TOCTOU}) race caught when \texttt{TC-CAS-Fill} is disabled.
+
+% ============================================================================
+\section{Experimental Evaluation}\label{sec:eval}
+% ============================================================================
+
+\subsection{Workloads, Hardware Setup, and Baselines}
+We evaluate \MESIKV{} on \CoherenceBench{}~v1.0~\cite{syed2026coherencebench}, a balanced $3 \times 2 \times 2 \times 2$ full-factorial benchmark of $24$ multi-turn trajectories ($15$--$16$ turns, mean $1{,}684$--$1{,}696$ pre-query tokens) across three real workspace trackers: \texttt{python\_ast} ($8$ codebase modules), \texttt{config\_env} ($8$ microservice manifests), and \texttt{sqlite\_db} ($8$ SQLite tables with \texttt{\_mesikv\_row\_versions} triggers). Half of the scenarios ($12$) test passive \emph{latent symbol-bridge} joins ($6$ 1-hop, $6$ 2-hop), and half ($12$) test live-decoded \emph{explicit CoT scratchpads} ($6$ 1-hop, $6$ 2-hop). Half ($12$) apply same-length edits ($\Delta = 0$) and half ($12$) apply signed variable-length edits ($\Delta \neq 0$) requiring RoPE shift $R_\Delta$.
+
+Experiments run sequentially in \texttt{torch.float16} (\texttt{local\_files\_only=True}, PyTorch~2.15, \texttt{transformers}~5.22) on an Apple M5 Pro GPU ($48~\mathrm{GB}$ unified memory, Metal Performance Shaders \texttt{mps}) across \texttt{Qwen/Qwen2.5-3B-Instruct} ($N{=}24$, $L{=}36, H{=}16$), \texttt{Qwen/Qwen2.5-7B-Instruct} ($N{=}24$, $L{=}28, H{=}28$), and the balanced $12$-scenario half-replicate on \texttt{Qwen/Qwen2.5-Coder-14B-Instruct} ($N{=}12$, $L{=}48, H{=}40$, $1{,}920$ heads). We compare \texttt{Stale} (no invalidation), \Leyline{} (source splice + RoPE shift, $0\%$ suffix recompute), \PatchKV{} (source splice + RoPE + local $[s, s+1]$ window), \MESIKV{} ($\tau_{\mathrm{kv}}^* = 0.12$ calibrated), \MESIKV{}-\texttt{1Hop}, \MESIKV{}-\texttt{RawMax}, and \Concord{} (full downstream flush oracle). We report post-mutation ground-truth accuracy, exact greedy agreement with \Concord{} oracle, stale pre-mutation answer retention rate, downstream KV tokens saved ($\%$), effective prefill token speedup, hidden-state Frobenius drift $\|\hat{H}_T - H_T^{\mathrm{oracle}}\|_F$, and next-token logit KL divergence.
+
+\subsection{Main Head-to-Head Results Across Model Scales}
+
+\begin{table*}[!t]
+\centering
+\caption{Main Head-to-Head Evaluation on \CoherenceBench{}~v1.0 (\texttt{FP16}, Universal Calibrated Threshold $\tau_{\mathrm{kv}}^* = 0.12$)}
+\label{tab:main_results}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{llrrrrrrr}
+\toprule
+\textbf{Model} & \textbf{Method} & \textbf{Acc.} & \textbf{Oracle} & \textbf{Stale Ret.} & \textbf{KV Saved} & \textbf{Speedup} & \textbf{$\|\Delta H\|_F$} & \textbf{KL Div} \\
+\midrule
+\multirow{5}{*}{\shortstack[l]{\texttt{Qwen2.5-3B}\\($N{=}24$, $1{,}695.7$ tok)}}
+  & \texttt{Stale} & 8.33\% & 8.33\% & 79.17\% & 100.00\% & 1400.46$\times$ & 81.266 & 8.0422 \\
+  & \Leyline{} & 4.17\% & 16.67\% & 79.17\% & 100.00\% & 23.91$\times$ & 75.871 & 7.8067 \\
+  & \PatchKV{} & 4.17\% & 16.67\% & 79.17\% & 93.07\% & 9.24$\times$ & 75.676 & 7.7988 \\
+  & \textbf{\MESIKV{} ($\tau^*{=}0.12$)} & \textbf{79.17\%} & \textbf{100.00\%} & \textbf{0.00\%} & \textbf{89.14\%} & \textbf{6.86$\times$} & \textbf{10.476} & \textbf{0.0003} \\
+  & \Concord{} (Oracle) & 79.17\% & 100.00\% & 0.00\% & 0.05\% & 1.00$\times$ & 0.000 & 0.0000 \\
+\midrule
+\multirow{6}{*}{\shortstack[l]{\texttt{Qwen2.5-7B}\\($N{=}24$, $1{,}691.1$ tok)}}
+  & \texttt{Stale} & 0.00\% & 8.33\% & 91.67\% & 100.00\% & 1395.25$\times$ & 172.780 & 11.0844 \\
+  & \Leyline{} & 8.33\% & 16.67\% & 87.50\% & 100.00\% & 23.82$\times$ & 163.906 & 9.5881 \\
+  & \PatchKV{} & 8.33\% & 16.67\% & 87.50\% & 93.04\% & 9.20$\times$ & 163.595 & 9.5874 \\
+  & \textbf{\MESIKV{} ($\tau^*{=}0.12$)} & \textbf{79.17\%} & \textbf{91.67\%} & \textbf{16.67\%} & \textbf{84.45\%} & \textbf{5.23$\times$} & \textbf{72.202} & \textbf{0.6268} \\
+  & \textbf{\MESIKV{} ($\tau{=}0.08$)} & \textbf{87.50\%} & \textbf{100.00\%} & \textbf{12.50\%} & \textbf{68.87\%} & \textbf{2.92$\times$} & \textbf{54.082} & \textbf{0.0003} \\
+  & \Concord{} (Oracle) & 87.50\% & 100.00\% & 12.50\% & 0.10\% & 1.00$\times$ & 0.000 & 0.0000 \\
+\midrule
+\multirow{6}{*}{\shortstack[l]{\texttt{Qwen2.5-Coder-14B}\\($N{=}12$, $1{,}684.3$ tok)}}
+  & \texttt{Stale} & 0.00\% & 0.00\% & 100.00\% & 100.00\% & 1389.58$\times$ & 89.656 & 4.9271 \\
+  & \Leyline{} & 0.00\% & 0.00\% & 100.00\% & 100.00\% & 23.82$\times$ & 79.638 & 4.3136 \\
+  & \PatchKV{} & 0.00\% & 0.00\% & 100.00\% & 93.01\% & 9.18$\times$ & 79.791 & 4.3116 \\
+  & \textbf{\MESIKV{} ($\tau^*{=}0.12$)} & \textbf{100.00\%} & \textbf{100.00\%} & \textbf{0.00\%} & \textbf{71.59\%} & \textbf{3.15$\times$} & \textbf{19.769} & \textbf{0.0000} \\
+  & \textbf{\MESIKV{} ($\tau{=}0.15$)} & \textbf{100.00\%} & \textbf{100.00\%} & \textbf{0.00\%} & \textbf{80.06\%} & \textbf{4.26$\times$} & \textbf{20.125} & \textbf{0.0000} \\
+  & \Concord{} (Oracle) & 100.00\% & 100.00\% & 0.00\% & -0.01\% & 1.00$\times$ & 0.000 & 0.0000 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig3_accuracy_and_ablations.pdf}
+  \caption{Cross-model evaluation on \CoherenceBench{}~v1.0 ($\tau_{\mathrm{kv}}^* = 0.12$). (a)~\MESIKV{} matches full \Concord{} oracle agreement across \texttt{Qwen2.5-3B} ($100.0\%$), \texttt{Qwen2.5-7B} ($91.7\%$ at $0.12$, $100.0\%$ at $0.08$), and \texttt{Qwen2.5-Coder-14B} ($100.0\%$), whereas \Leyline{} and \PatchKV{} collapse to $0.0\%$--$16.7\%$. (b)~Lemma~\ref{lem:evt} order-statistic calibration prevents uncalibrated raw-max collapse as head counts scale ($576 \to 784 \to 1{,}920$), yielding $+21.5$ to $+69.9$ percentage points higher downstream KV savings.}
+  \label{fig:acc_ablation}
+\end{figure*}
+
+Table~\ref{tab:main_results} and Fig.~\ref{fig:acc_ablation}(a) present the head-to-head comparison across all three model scales:
+\begin{itemize}
+  \item \emph{Stale Retention Escalates with Model Capability:} On \texttt{Qwen2.5-3B}, \texttt{7B}, and \texttt{Coder-14B}, \Leyline{} and \PatchKV{} achieve only $4.17\%$, $8.33\%$, and $0.00\%$ post-mutation accuracy, respectively. Rather than ignoring stale notes, larger models copy intermediate conclusions into downstream $V$ tensors more reliably and follow those cached notes during final synthesis, raising stale answer retention from $79.17\%$ (\texttt{3B}) to $87.50\%$ (\texttt{7B}) to $100.00\%$ (\texttt{14B}).
+  \item \emph{Oracle Fidelity at Low Recomputation Cost:} With a single universal threshold $\tau_{\mathrm{kv}}^* = 0.12$, \MESIKV{} achieves $100.00\%$ oracle match on \texttt{3B} (saving $89.14\%$ of downstream KV tokens, $6.86\times$ prefill speedup, $0.0003$ KL), $91.67\%$ oracle match on \texttt{7B} ($84.45\%$ saved, $5.23\times$ speedup; $100.00\%$ oracle match and $87.50\%$ accuracy at $\tau_{\mathrm{kv}}{=}0.08$ saving $68.87\%$), and $100.00\%$ accuracy and oracle match on \texttt{Coder-14B} ($71.59\%$ saved at $0.12$, rising to $80.06\%$ saved and $4.26\times$ speedup at $\tau_{\mathrm{kv}}{=}0.15$).
+  \item \emph{RoPE Homomorphism Precision:} Unit verification across nine signed shifts $\Delta \in \{-41, -7, -3, -1, 0, +1, +4, +11, +53\}$ confirms maximum coordinate error $0.00390625$ (mean absolute error $\approx 0.0002$) on all three models, while blockwise assembly reproduces monolithic prefill logits with cosine similarity $0.999995$--$0.9999995$.
+\end{itemize}
+
+Table~\ref{tab:regime_split} further disaggregates post-mutation accuracy across the two memoization mechanisms identified in Section~\ref{sec:background}. Both passive latent symbol bridges (where suffix tokens do not change textually after mutation) and explicit CoT scratchpads severely degrade \Leyline{} and \PatchKV{} ($0.0\%$--$8.33\%$ accuracy), confirming that position-only RoPE splicing leaves poisoned Value tensors intact across both regimes. \MESIKV{} tracks \Concord{} across both passive bridges and explicit scratchpads ($100.00\%$ on \texttt{3B} and \texttt{14B}).
+
+\begin{table}[!t]
+\centering
+\caption{Post-Mutation Accuracy (\%) by Reasoning Dependency Regime}
+\label{tab:regime_split}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{llrrrr}
+\toprule
+\textbf{Model} & \textbf{Regime ($N$)} & \textbf{\Leyline{}} & \textbf{\PatchKV{}} & \textbf{\MESIKV{}} & \textbf{\Concord{}} \\
+\midrule
+\texttt{3B} & Latent ($12$) & 8.33\% & 8.33\% & \textbf{83.33\%} & 83.33\% \\
+ & CoT ($12$) & 0.00\% & 0.00\% & \textbf{75.00\%} & 75.00\% \\
+\midrule
+\texttt{7B} & Latent ($12$) & 8.33\% & 8.33\% & \textbf{75.00\%} & 75.00\% \\
+ & CoT ($12$) & 8.33\% & 8.33\% & \textbf{83.33\%} & 100.00\% \\
+\midrule
+\texttt{14B} & Latent ($6$) & 0.00\% & 0.00\% & \textbf{100.00\%} & 100.00\% \\
+ & CoT ($6$) & 0.00\% & 0.00\% & \textbf{100.00\%} & 100.00\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Ablations: Scale Calibration, Hop Depth, and Shift Regime}
+
+\begin{table*}[!t]
+\centering
+\caption{Ablations on Calibration Mode, Transitive Hop Depth, Workspace Domain, and Mutation Length Shift}
+\label{tab:ablations}
+\scriptsize
+\setlength{\tabcolsep}{3.8pt}
+\renewcommand{\arraystretch}{1.14}
+\begin{tabular}{llrrrr}
+\toprule
+\textbf{Ablation / Stratum} & \textbf{Model} & \textbf{Baseline Acc / Saved} & \textbf{\MESIKV{} Acc} & \textbf{Oracle Acc} & \textbf{\MESIKV{} KV Saved} \\
+\midrule
+Order-Stat vs.\ Raw-Max ($\tau{=}0.12$) & \texttt{3B} ($576$ heads) & 79.17\% / 67.60\% & 79.17\% & 79.17\% & \textbf{89.14\% ($+21.54$ pp)} \\
+Order-Stat vs.\ Raw-Max ($\tau{=}0.12$) & \texttt{7B} ($784$ heads) & 87.50\% / 32.44\% & 79.17\% & 87.50\% & \textbf{84.45\% ($+52.01$ pp)} \\
+Order-Stat vs.\ Raw-Max ($\tau{=}0.12$) & \texttt{14B} ($1{,}920$ heads) & 100.00\% / 1.68\% & \textbf{100.00\%} & 100.00\% & \textbf{71.59\% ($+69.91$ pp)} \\
+\midrule
+1-Hop vs.\ Transitive (2-Hop CoT) & \texttt{3B} ($N{=}6$) & 0.00\% / 92.4\% & \textbf{50.00\%} & 50.00\% & 87.59\% \\
+1-Hop vs.\ Transitive (2-Hop CoT) & \texttt{7B} ($N{=}6$) & 16.67\% / --- & \textbf{66.67\%} & 100.00\% & 89.28\% \\
+1-Hop vs.\ Transitive (2-Hop CoT) & \texttt{14B} ($N{=}3$) & 0.00\% / --- & \textbf{100.00\%} & 100.00\% & 83.59\% \\
+\midrule
+Domains (AST / Env / SQLite) & \texttt{14B} ($N{=}4$ each) & \PatchKV{}: 0\% / 0\% / 0\% & \textbf{100\% / 100\% / 100\%} & 100\% / 100\% / 100\% & 85.6\% / 83.6\% / 45.6\% \\
+Same-Len ($\Delta{=}0$) vs.\ Var-Len ($\Delta{\neq}0$) & \texttt{3B} ($N{=}12$ each) & \PatchKV{}: 8.3\% / 0.0\% & \textbf{66.67\% / 91.67\%} & 66.67\% / 91.67\% & 90.40\% / 87.88\% \\
+Same-Len ($\Delta{=}0$) vs.\ Var-Len ($\Delta{\neq}0$) & \texttt{14B} ($N{=}6$ each) & \PatchKV{}: 0.0\% / 0.0\% & \textbf{100.0\% / 100.0\%} & 100.0\% / 100.0\% & 71.32\% / 71.85\% \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:ablations} and Fig.~\ref{fig:acc_ablation}(b) isolate each architectural component:
+\begin{enumerate}
+  \item \emph{Lemma~\ref{lem:evt} Scale Invariance:} Uncalibrated \texttt{RawMax} saves $67.60\%$ on \texttt{3B} ($576$ heads), drops to $32.44\%$ on \texttt{7B} ($784$ heads), and collapses to $1.68\%$ on \texttt{Coder-14B} ($1{,}920$ heads; $7.32\%$ even at $\tau{=}0.15$) as extreme noise tails cross the threshold. Order-statistic calibration raises downstream KV savings by $+21.54$, $+52.01$, and $+69.91$ percentage points across \texttt{3B}, \texttt{7B}, and \texttt{14B}.
+  \item \emph{Multi-Hop Transitive Taint:} Disabling transitive DAG propagation (\texttt{1-Hop}) drops 2-hop explicit CoT accuracy from $50.00\%$ to $0.00\%$ on \texttt{3B}, from $66.67\%$ to $16.67\%$ on \texttt{7B}, and from $100.00\%$ to $0.00\%$ on \texttt{Coder-14B}.
+  \item \emph{Domain and Variable-Length Mutations:} On \texttt{Coder-14B}, \MESIKV{} reaches $100.00\%$ accuracy across all three domains and both $\Delta{=}0$ and $\Delta{\neq}0$ shifts. Consistent with Remark~\ref{thm:perturbation}, mean $\|\Delta H\|_F$ is larger on variable-length edits than same-length edits ($16.26$ vs.\ $4.69$ on \texttt{3B}; $30.75$ vs.\ $8.79$ on \texttt{14B}) due to prefix-to-suffix relative RoPE shifts, yet greedy accuracy and oracle agreement remain unchanged.
+\end{enumerate}
+
+\subsection{Pareto Frontier and Monotonic Theorem 1 Scaling}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig4_tau_pareto_and_theorem1.pdf}
+  \caption{Accuracy--compute Pareto frontier and empirical validation of Theorem~\ref{thm:perturbation}. (a)~Sweeping $\tau_{\mathrm{kv}} \in [0.01, 0.35]$ demonstrates that order-statistic calibration Pareto-dominates raw-max pooling by maintaining $91.7\%$--$100.0\%$ oracle agreement up to $71.6\%$--$89.1\%$ KV savings. (b)~Mean terminal hidden-state Frobenius perturbation $\|\hat{H}_T - H_T^{\mathrm{oracle}}\|_F$ scales monotonically with $\tau_{\mathrm{kv}}$ across all three model scales, confirming Theorem~\ref{thm:perturbation}.}
+  \label{fig:pareto_thm1}
+\end{figure*}
+
+Fig.~\ref{fig:pareto_thm1} sweeps $\tau_{\mathrm{kv}} \in \{0.01, 0.03, 0.05, 0.08, 0.10, 0.12, 0.15,$ $0.20, 0.35\}$. Across all three model sizes, hidden-state perturbation $\|\hat{H}_T - H_T^{\mathrm{oracle}}\|_F$ rises monotonically with $\tau_{\mathrm{kv}}$ (e.g., from $2.15$ at $0.01$ to $10.48$ at $0.12$ to $68.18$ at $0.35$ on \texttt{3B}, and from $0.35$ to $19.77$ to $60.75$ on \texttt{14B}), confirming Theorem~\ref{thm:perturbation}. Order-statistic calibration keeps the optimal knee tightly aligned near $\tau_{\mathrm{kv}}^* \in [0.08, 0.15]$.
+
+\subsection{Concurrent Multi-Agent Coherence and Collateral Isolation}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig5_multi_agent_and_granules.pdf}
+  \caption{Concurrent multi-agent lease safety and latency scaling ($P \in \{1, 2, 4, 8\}$ threads, $500$ operations per concurrency level over live Python AST files and WAL-mode SQLite tables). (a)~Without coherence, tool-caching + \texttt{LMCache} suffers $47.96\%$ mean stale tool hits and $100\%$ poisoned commits; coarse file/table flushing eliminates staleness at the cost of $100\%$ false-positive collateral evictions; \MESIKV{} holds all failure and false-eviction rates at $0.0\%$. (b)~Read-lease checks complete in $0.67~\mu\mathrm{s}$ median ($2.54~\mu\mathrm{s}$ p99) and write-invalidations finish in $16.21~\mu\mathrm{s}$ p99 at $P{=}8$.}
+  \label{fig:multi_agent}
+\end{figure*}
+
+\begin{table}[!t]
+\centering
+\caption{Multi-Agent Concurrent Coherence and Wire Overhead ($P{\in}\{1..8\}$; \texttt{Wr p99} at $P{=}8$)}
+\label{tab:multi_agent}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Mode} & \textbf{Stale TC} & \textbf{Stale KV} & \textbf{Poison} & \textbf{Collat.} & \textbf{Rd p50} & \textbf{Wr p99} \\
+\midrule
+\texttt{No-Coh.} & 47.96\% & 88.03\% & 100.0\% & 0.0\% & 1.39$\mu$s & --- \\
+\texttt{Coarse} & 0.00\% & 0.00\% & 0.0\% & \textbf{100.0\%} & 0.65$\mu$s & --- \\
+\textbf{\MESIKV{}} & \textbf{0.00\%} & \textbf{0.00\%} & \textbf{0.0\%} & \textbf{0.0\%} & \textbf{0.66$\mu$s} & \textbf{16.21$\mu$s} \\
+\midrule
+\multicolumn{7}{p{0.93\columnwidth}}{\emph{32-B Block Header vs.\ 128-tok FP16 Block:} $0.00068\%$ (\texttt{3B}), $0.00044\%$ (\texttt{7B}), $0.00013\%$ (\texttt{14B}).} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+To isolate multi-agent directory performance, we benchmark $P \in \{1, 2, 4, 8\}$ concurrent threads executing $500$ operations per level ($45\%$ cached tool/KV reads, $20\%$ target mutations, $20\%$ collateral edits to sibling Python helpers or unrelated SQLite rows in the same file/table, and $15\%$ action commits) against live on-disk modules and WAL SQLite triggers (\texttt{bench\_multi\_agent\_mesi.py}). As shown in Table~\ref{tab:multi_agent} and Fig.~\ref{fig:multi_agent}, \texttt{No-Coherence} suffers $47.96\%$ stale tool hits ($46.12\%$ at $P{=}1$, $43.26\%$ at $P{=}2$, $42.29\%$ at $P{=}4$, and $60.19\%$ at $P{=}8$), $88.03\%$ stale shared KV reuse, and $100.00\%$ silent poisoned commits. Coarse file/table invalidation incurs $100.00\%$ collateral eviction and false commit blocking. \MESIKV{} achieves $0.00\%$ across every failure mode while sustaining $0.62$--$0.67~\mu\mathrm{s}$ p50 read-lease latency ($1.33$--$2.54~\mu\mathrm{s}$ p99), $3.54$--$5.83~\mu\mathrm{s}$ p99 commit-gate latency, and $9.17$--$18.83~\mu\mathrm{s}$ p99 write-invalidation latency across $P \in \{1, 2, 4, 8\}$ ($16.21~\mu\mathrm{s}$ at $P{=}8$), demonstrating lock contention well below sub-millisecond RPC and SQLite trigger latencies ($155~\mu\mathrm{s}$ AST parse, $1.76$--$1.96~\mathrm{ms}$ WAL trigger write).
+
+% ============================================================================
+\section{Related Work}\label{sec:related}
+% ============================================================================
+
+\emph{Prefix and Disaggregated KV Caching:} \texttt{PagedAttention}/\texttt{vLLM}~\cite{kwon2023vllm}, \texttt{SGLang} RadixAttention~\cite{zheng2024sglang}, \texttt{PromptCache}~\cite{gim2024promptcache}, and \texttt{CachedAttention}~\cite{gao2024cachedattention} deduplicate identical token prefixes. Disaggregated stores including \texttt{DistServe}~\cite{zhong2024distserve}, \texttt{Mooncake}~\cite{qin2025mooncake}, \texttt{LMCache}~\cite{cheng2025lmcache}, and \texttt{CacheGen}~\cite{liu2024cachegen} pool KV chunks across GPU, DRAM, and SSD tiers, while \texttt{CacheBlend}~\cite{yao2025cacheblend} fuses non-prefix RAG chunks by recomputing top deviating tokens per layer. Song et al.~\cite{song2026provenance} bind static model/quantization provenance into shared KV keys. None of these systems track external workspace mutations, semantic tool caches, or intra-trajectory causal taint.
+
+\emph{Context Staleness and Selective KV Recovery:} \texttt{ToolCaching}~\cite{zhai2026toolcaching} learns bandit admission/eviction over tool calls without workspace write-invalidation. \Concord~\cite{liu2026concord} detects volatile file/MCP staleness at the prompt-string layer but flushes all downstream KV state at coarse file granularity. Li~\cite{li2026notes} shows that prefill KV caches memoize conclusions and appends corrective errata. \Leyline~\cite{ma2026leyline} and \PatchKV~\cite{yang2026patchkv} splice edited spans using closed-form RoPE shifts and local windows, missing long-range tainted reasoning blocks. \MESIKV{} unifies resource-granule coherence across tool caches and KV pools with taint-bounded surgical reconciliation.
+
+\emph{Hardware and Distributed Cache Coherence:} Classic snooping (\texttt{MESI}~\cite{papamarcos1984mesi,sweazey1986mesi}) and directory protocols~\cite{censier1978directory,lenoski1992dash} maintain linearizable~\cite{herlihy1990linearizability} and sequentially consistent~\cite{lamport1979sequential} memory over cache lines. \MESIKV{} transfers directory write-invalidate fencing and epoch leases to LLM serving, adding causal attention-taint tracking because Transformer value vectors propagate derived semantic dependencies across distant KV blocks.
+
+% ============================================================================
+\section{Discussion, Limitations, and Conclusion}\label{sec:conclusion}
+% ============================================================================
+
+\emph{Scope and Limitations:} First, our end-to-end LLM experiments run in FP16 on a $48~\mathrm{GB}$ Apple M5 Pro GPU using PyTorch \texttt{transformers}; scaling our blockwise FP32 norm accumulators into fused \texttt{FlashAttention-2}~\cite{dao2024flashattention2} CUDA/Triton epilogues for multi-node \texttt{Mooncake}/\texttt{LMCache} clusters is engineering future work, though our hooks already expose the 32-byte header and vLLM APC salt interface. Second, while variable-length edits at interior block $s{>}0$ preserve accuracy, prefix-to-suffix RoPE misalignment increases $\|\Delta H\|_F$; extending taint checks across prefix blocks when $\Delta \neq 0$ would bound this residual. Third, unstructured binary files or opaque REST payloads lacking AST/SQL schema fall back to content-hash granules.
+
+\emph{Conclusion:} \MESIKV{} bridges hardware-inspired directory coherence and Transformer attention dynamics to keep semantic tool caches and disaggregated KV pools synchronized under external mutations. By combining sub-file AST and SQLite row granules, a four-state lease directory with \texttt{TC-CAS-Fill} and \texttt{CAV} fencing, scale-invariant order-statistic taint calibration, and $SO(2)$ RoPE key rotation, \MESIKV{} eliminates memoized stale hallucinations across \texttt{Qwen2.5-3B}, \texttt{7B}, and \texttt{Coder-14B} ($91.7\%$--$100.0\%$ oracle agreement vs.\ $0.0\%$--$16.7\%$ for \Leyline{} and \PatchKV{}) while preserving $71.6\%$--$89.1\%$ of downstream KV computation.
+
+\subsection*{Data and Code Availability}
+The \texttt{mesikv} package, \CoherenceBench{}~v1.0 suite, numerical and BFS verification scripts, and manuscript sources are released under Apache~2.0 at \url{https://github.com/batistado/mesikv}. Dataset tables, raw telemetry, and an interactive browser explorer are hosted at \url{https://huggingface.co/datasets/batistado/CoherenceBench-Agent}, \url{https://huggingface.co/spaces/batistado/MESI-KV-Explorer}, and \url{https://huggingface.co/batistado/MESI-KV}.
+
+\subsection*{Acknowledgments and Competing Interests}
+The authors declare no competing financial interests. All evaluations used locally cached open-weight models on researcher hardware without external funding.
+
+% ============================================================================
+\appendices
+\section{Concise Formal Proofs}\label{app:proofs}
+% ============================================================================
+
+\begin{IEEEproof}[Proof of Proposition~\ref{prop:rope}]
+Write $\rothalf(x) = J_{\mathrm{hs}} x$ with $J_{\mathrm{hs}} = \begin{bsmallmatrix} 0 & -I_{d_h/2} \\ I_{d_h/2} & 0 \end{bsmallmatrix}$, where $J_{\mathrm{hs}}^\top = -J_{\mathrm{hs}}$ and $J_{\mathrm{hs}}^2 = -I_{d_h}$. Since $D_\Theta = \operatorname{diag}(\theta, \theta)$ commutes with $J_{\mathrm{hs}}$, setting $A_\theta := D_\Theta J_{\mathrm{hs}} \in \mathfrak{so}(d_h)$ yields $\exp(p A_\theta) = \cos(p D_\Theta)I + \sin(p D_\Theta)J_{\mathrm{hs}} = R(p, \theta)$. Coordinate interleaving conjugates $R(p, \theta)$ into $SO(2)^{d_h/2}$, and $[p A_\theta, \Delta A_\theta] = 0$ gives $R(\Delta, \theta)R(p, \theta) = \exp((p+\Delta)A_\theta) = R(p+\Delta, \theta)$ for all $p \ge 0$ and signed $\Delta$. Orthogonality yields norm and relative inner-product preservation. For FP16 rounding, $\fl_{32}(k) = k$ is exact ($\mathbb{F}_{16} \subset \mathbb{F}_{32}$). On each rotary plane $k^{(m)}$, $\mathbb{F}_{32}$ trig evaluation, two multiplies, and one add obey $|y_r^{(32,m)} - y_r^{(m)}| \le ((1{+}u_{32})^3 - 1)\|k^{(m)}\|_2 \le 3.01 u_{32}\|k^{(m)}\|_2$, so $\|y^{(32)} - R(\Delta,\theta)k\|_2 \le 3.01\sqrt{2}\,u_{32}\|k\|_2$. Casting to $\mathbb{F}_{16}$ adds at most $u_{16}\|y^{(32)}\|_2$, yielding \eqref{eq:prop1_bound} by the triangle inequality.
+\end{IEEEproof}
+
+\begin{IEEEproof}[Proof Sketch of Theorem~\ref{thm:perturbation} and Corollary~1.1]
+Three sublayer bounds anchor the induction: (L1)~Lifting $x,\hat{x}$ to $\R^{d+1}$ via $\tilde{x}=[x;\sqrt{d\epsilon_{\mathrm{rms}}}]$ gives $\|\RMSNorm_\gamma(\hat{x}) - \RMSNorm_\gamma(x)\|_2 \le \frac{2\|\gamma\|_\infty}{r(x)+\sqrt{\epsilon_{\mathrm{rms}}}}\|\hat{x}-x\|_2$; (L2)~Pre-RMSNorm maps $\R^d$ into $\|z\|_2 \le \|\gamma_{\mathrm{mlp}}\|_\infty\sqrt{d}$, yielding global SwiGLU Lipschitz constant $\alpha_{\mathrm{mlp}}^{(\ell)}$; (L3)~Differentiating $p(t)=\softmax(s+t\delta)$ gives $\|\hat{p}-p\|_1 \le \|\delta\|_\infty$ and $\|\hat{p}-p\|_1 \le 2 e^{\osc(\delta)}\sum_i p_i |\delta_i|$. Define
+\begin{align*}
+\kappa_Q^{(\ell,h)} &= \frac{\beta_V^{(\ell,h)}\beta_K^{(\ell,h)}}{\sqrt{d_h}}\|W_Q^{(\ell,h)}\|_2, \\
+\kappa_{KV}^{(\ell,h)} &= \frac{\beta_V^{(\ell,h)}\beta_Q^{(\ell,h)}}{\sqrt{d_h}}\|W_K^{(\ell,\bar{h})}\|_2 + \|W_V^{(\ell,\bar{h})}\|_2, \\
+L_{\mathrm{attn,ctx}}^{(\ell)} &= \|W_O^{(\ell)}\|_2 L_{\mathrm{rms,attn}}^{(\ell)}\sqrt{b_{\max}\sum_{h=1}^H (\kappa_{KV}^{(\ell,h)})^2}, \\
+L_{\mathrm{attn,self}}^{(\ell)} &= \|W_O^{(\ell)}\|_2 L_{\mathrm{rms,attn}}^{(\ell)}\sqrt{\sum_{h=1}^H (\kappa_Q^{(\ell,h)})^2} + L_{\mathrm{attn,ctx}}^{(\ell)},
+\end{align*}
+$\Lambda_{\mathrm{mut}}^{(\ell,h)} = \max(1,\tfrac{|B_s'|}{|B_s|})e^{2S_{\max}}$, $\Lambda_{\mathrm{osc}}^{(\ell,h)} = \max(1,\tfrac{|B_s|}{|B_s'|})e^{4S_{\max}}$ with $S_{\max}=\tfrac{\beta_Q\beta_K}{\sqrt{d_h}}$, and direct/indirect couplings $\Gamma_{\mathrm{dir}}^{(\ell)}, \Gamma_{\mathrm{ind}}^{(\ell)}$ via $v_{\min}^{-1}$. In exact arithmetic, joint induction over $\ell$ and block index $u$ proves: (IH-1) $\|H_u^{\mathrm{pre},(\ell)} - H_u^{\star,(\ell)}\|_F \le \tilde{C}_\ell \Taint(B_u,g)$ via a 3-step hybrid telescoping (\texttt{pre} $\to$ block-$s$ swap $\to$ intermediate $s<m<u$ swap using weighted softmax bound L3 $\to$ block-$u$ swap) using $Ax + By \le \max(A,B)(x+y)$ on \eqref{eq:taint_dag}; and (IH-2) $\|\hat{H}_u^{(\ell)} - H_u^{\star,(\ell)}\|_F \le \bar{C}_\ell \tau_{\mathrm{kv}}$ for $u \in \mathcal{D}(\tau_{\mathrm{kv}}) \cup \{T\}$ because clean suffix blocks $m$ satisfy $\Taint(B_m,g) \le \tau_{\mathrm{kv}}$ and exact $R_\Delta$ invariance. Base case $\ell=0$ gives $\tilde{C}_0=\bar{C}_0=0 \implies \bar{C}_1=0$; final RMSNorm gives $C_L = L_{\mathrm{rms,final}}\bar{C}_L$ and FP16 rounding adds $\varepsilon_{\mathrm{fp16}}(\Delta)$. For Corollary~1.1, $\|\hat{z} - z^{\mathrm{oracle}}\|_\infty \le \|W_{\mathrm{lm}}\|_2 \|\hat{h}_T^{(L)} - h_T^{\mathrm{oracle},(L)}\|_2$, ensuring $\hat{z}_{v^\star} - \hat{z}_v \ge \gamma_T - 2\|\hat{z}-z^{\mathrm{oracle}}\|_\infty > 0$ for all $v \neq v^\star$.
+\end{IEEEproof}
+
+\begin{IEEEproof}[Proof of Lemma~\ref{lem:evt}]
+Setting $W = \max_{\ell,h}(Z_{\ell,h} - \mu_0)$ and $\lambda \in (0, 1/c_0)$, Jensen's inequality gives $e^{\lambda\E[W]} \le LH \exp(\frac{\lambda^2\sigma_0^2}{2(1 - c_0\lambda)})$. Minimizing over $\lambda$ at $\lambda_\star = \frac{\sqrt{2\ln(LH)}}{\sigma_0 + c_0\sqrt{2\ln(LH)}}$ proves (1). For (2), Chernoff optimization gives $\Prob_{\mathcal{H}_0}(Z_{\ell,h} - \mu_0 > \sigma_0\sqrt{2t} + c_0 t) \le e^{-t}$. Choosing $t = \ln(LH/\delta)$ and applying Boole's union bound across all $LH$ heads (valid under arbitrary dependence) bounds raw false positives by $\delta$. Subadditivity $\sqrt{a+b} \le \sqrt{a}+\sqrt{b}$ implies $\beta(L,H) + \tilde{\tau}_{\mathrm{kv}}(\delta) \ge \tau_{\mathrm{kv}}(L,H;\delta)$, completing the proof.
+\end{IEEEproof}
+
+\begin{IEEEproof}[Proof of Theorem~\ref{thm:distributed}]
+(I1) Maintain the inductive invariant that any $\sigma_{\mathrm{tc}}(E_k) = \mathrm{S}$ entry with $\mathrm{writer}(g) = \bot$ satisfies $e_{\mathrm{snap}}(g) = e_{\mathrm{curr}}(g)$. \texttt{FinishReadToolFill} enforces \texttt{TC-CAS-Fill} ($e_{\mathrm{read}} = e_{\mathrm{curr}} \land \mathrm{writer} = \bot$), blocking stale fills from slow concurrent reads, while \texttt{CommitWriteGranule} invalidates all tool sharers prior to advancing $e_{\mathrm{curr}}(g)$ and releasing $\mathrm{writer}(g)$. Monotonic $e_{\mathrm{seen}}(p,g)$ follows from epoch guards. (I2) \texttt{AttemptActionCommit} atomically runs \texttt{CAV}: any uncommitted write or stale/tainted block with $\Taint(B_u,g) > \tau_{\mathrm{act}} \ge \tau_{\mathrm{kv}}$ triggers abort and \texttt{SurgicalReconcile} at $e_{\mathrm{curr}}(g)$, ensuring read-your-writes safety. (I3) Canonical $(\mathcal{G}, \prec)$ lease acquisition prevents cycles in any wait-for graph; inverse sharer lists bound commit fencing to $O(|\operatorname{sharers}(g)|)$; and recomputing $K_{\mathrm{rec}} = |\mathcal{S}(g) \cup \mathcal{D}(\tau_{\mathrm{kv}})|$ blocks requires $O(L d^2 K_{\mathrm{rec}} b + L d K_{\mathrm{rec}} M b^2)$ FLOPs, an $O(K_{\mathrm{rec}}/M)$ fraction of full flush, plus $O(L H_{\mathrm{kv}} d_h (M{-}K_{\mathrm{rec}}) b)$ RoPE rotations.
+\end{IEEEproof}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\newpage
+
+\begin{IEEEbiographynophoto}{Mohammed Kamran Syed}
+received the M.S. degree in computer science. He is an IEEE Independent Researcher focusing on distributed inference systems, KV-cache coherence, numerical reproducibility in GPU kernels, and fault-tolerant multi-agent orchestration.
+\end{IEEEbiographynophoto}
+
+\begin{IEEEbiographynophoto}{Anudeep Rentala}
+is an IEEE Independent Researcher focusing on distributed systems, storage-compute disaggregation, and scalable inference runtimes for large language models.
+\end{IEEEbiographynophoto}
+
+\begin{IEEEbiographynophoto}{Somesh Rahul}
+is an IEEE Independent Researcher working on runtime telemetry, cache consistency verification, and performance engineering for heterogeneous GPU clusters.
+\end{IEEEbiographynophoto}
+
+\begin{IEEEbiographynophoto}{Raghuram Malpe Pai}
+is an IEEE Independent Researcher working on systems reliability, database concurrency control, and deterministic workflow orchestration.
+\end{IEEEbiographynophoto}
+
+\begin{IEEEbiographynophoto}{Krishna Suman Dara}
+is an IEEE Independent Researcher focusing on parallel architectures, distributed state synchronization, and machine learning systems infrastructure.
+\end{IEEEbiographynophoto}
+
+\end{document}
