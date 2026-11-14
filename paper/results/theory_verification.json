@@ -1,0 +1,274 @@
+{
+  "project": "MESI-KV",
+  "step": "Step 2: Formal Mathematical Proofs & Protocol Model Checking",
+  "device": "cpu",
+  "elapsed_sec": 7.438,
+  "all_checks_passed": true,
+  "proposition_1_rope_homomorphism": {
+    "head_dim": 128,
+    "num_shifts_tested": 13,
+    "u_fp16": 0.00048828125,
+    "fp64_max_key_l2_homomorphism_err": 6.642178185397082e-14,
+    "fp64_max_relative_attention_dot_err": 1.794120407794253e-13,
+    "fp16_operator_bound_violations": 0,
+    "fp16_max_ratio_to_sqrt2_u16_norm_bound": 0.382505,
+    "fp16_max_ratio_to_u16_norm_bound": 0.540944,
+    "hf_fp16_coord_max_abs_err": 0.00390625,
+    "qwen25_pilot_empirical_max_abs_err": 0.00390625,
+    "binade_4_to_8_fp16_ulp": 0.00390625
+  },
+  "theorem_1_perturbation_and_corollary_1_1": {
+    "num_trajectories": 200,
+    "tau_grid": [
+      0.02,
+      0.04,
+      0.07,
+      0.12,
+      0.2,
+      0.35
+    ],
+    "total_trajectory_threshold_pairs": 1200,
+    "layer_1_exact_zero_error_fp64": 0.0,
+    "mean_closed_form_C_L": 16.1491,
+    "min_closed_form_C_L": 7.218,
+    "max_closed_form_C_L": 49.7616,
+    "mean_eps_fp16": 0.201553,
+    "fp64_bound_violations": 0,
+    "fp16_bound_violations": 0,
+    "max_fp64_empirical_to_bound_ratio": 2.556031837504287e-07,
+    "max_fp16_empirical_to_bound_ratio": 0.001023436140739869,
+    "corollary_1_1": {
+      "w_lm_spectral_norm": 3.8493,
+      "fp64_certified_cases": 524,
+      "fp64_partial_recompute_certified_cases": 338,
+      "fp64_greedy_token_mismatch_violations": 0,
+      "fp16_certified_cases": 460,
+      "fp16_greedy_token_mismatch_violations": 0
+    },
+    "sample_trajectory_layer_constants": {
+      "L_rms_final": 1.5351,
+      "layers": [
+        {
+          "layer": 1,
+          "L_rms_attn": 1.5601,
+          "L_SwiGLU": 0.0064,
+          "L_attn_self": 0.1198,
+          "L_attn_ctx": 0.1049,
+          "C_tilde_l": 62.6223,
+          "C_l": 0.0
+        },
+        {
+          "layer": 2,
+          "L_rms_attn": 1.5499,
+          "L_SwiGLU": 0.0058,
+          "L_attn_self": 0.1183,
+          "L_attn_ctx": 0.1037,
+          "C_tilde_l": 102788.5818,
+          "C_l": 6.5515
+        }
+      ]
+    }
+  },
+  "lemma_1_order_statistic_calibration": {
+    "num_monte_carlo_trials": 10000,
+    "target_delta": 0.05,
+    "null_params": {
+      "mu_0": 0.03,
+      "sigma_0": 0.0335,
+      "c_0_subgamma": 0.004
+    },
+    "subgaussian_iid_scales": {
+      "Qwen2.5-3B": {
+        "L": 36,
+        "H": 16,
+        "M_LH": 576,
+        "empirical_E_max": 0.1331,
+        "theoretical_mu0_plus_sigma0_sqrt_2lnLH": 0.14944,
+        "uncalibrated_tau_0_15_fpr": 0.0914,
+        "calibrated_tau_exact": 0.17488,
+        "calibrated_exact_fpr": 0.0041,
+        "excess_influence_tilde_fpr": 0.0,
+        "online_median_mad_fpr": 0.001
+      },
+      "Qwen2.5-7B": {
+        "L": 28,
+        "H": 28,
+        "M_LH": 784,
+        "empirical_E_max": 0.13626,
+        "theoretical_mu0_plus_sigma0_sqrt_2lnLH": 0.1523,
+        "uncalibrated_tau_0_15_fpr": 0.1226,
+        "calibrated_tau_exact": 0.17725,
+        "calibrated_exact_fpr": 0.0049,
+        "excess_influence_tilde_fpr": 0.0,
+        "online_median_mad_fpr": 0.0014
+      },
+      "Qwen2.5-Coder-14B": {
+        "L": 48,
+        "H": 40,
+        "M_LH": 1920,
+        "empirical_E_max": 0.14478,
+        "theoretical_mu0_plus_sigma0_sqrt_2lnLH": 0.16026,
+        "uncalibrated_tau_0_15_fpr": 0.278,
+        "calibrated_tau_exact": 0.18392,
+        "calibrated_exact_fpr": 0.0046,
+        "excess_influence_tilde_fpr": 0.0,
+        "online_median_mad_fpr": 0.0019
+      },
+      "Reference-70B": {
+        "L": 80,
+        "H": 64,
+        "M_LH": 5120,
+        "empirical_E_max": 0.15328,
+        "theoretical_mu0_plus_sigma0_sqrt_2lnLH": 0.16846,
+        "uncalibrated_tau_0_15_fpr": 0.5759,
+        "calibrated_tau_exact": 0.19092,
+        "calibrated_exact_fpr": 0.0048,
+        "excess_influence_tilde_fpr": 0.0,
+        "online_median_mad_fpr": 0.0029
+      }
+    },
+    "subgamma_correlated_scales": {
+      "Qwen2.5-3B": {
+        "M_LH": 576,
+        "head_correlation_rho": 0.25,
+        "empirical_E_max": 0.1062,
+        "uncalibrated_tau_0_15_fpr": 0.0057,
+        "calibrated_subgamma_tau": 0.18973,
+        "calibrated_subgamma_fpr": 0.0
+      },
+      "Qwen2.5-7B": {
+        "M_LH": 784,
+        "head_correlation_rho": 0.25,
+        "empirical_E_max": 0.10841,
+        "uncalibrated_tau_0_15_fpr": 0.0065,
+        "calibrated_subgamma_tau": 0.19296,
+        "calibrated_subgamma_fpr": 0.0
+      },
+      "Qwen2.5-Coder-14B": {
+        "M_LH": 1920,
+        "head_correlation_rho": 0.25,
+        "empirical_E_max": 0.11433,
+        "uncalibrated_tau_0_15_fpr": 0.0176,
+        "calibrated_subgamma_tau": 0.20218,
+        "calibrated_subgamma_fpr": 0.0
+      },
+      "Reference-70B": {
+        "M_LH": 5120,
+        "head_correlation_rho": 0.25,
+        "empirical_E_max": 0.12147,
+        "uncalibrated_tau_0_15_fpr": 0.0393,
+        "calibrated_subgamma_tau": 0.21201,
+        "calibrated_subgamma_fpr": 0.0
+      }
+    }
+  },
+  "theorem_2_distributed_mesi_kv_model_checking": {
+    "mesikv_2_agents_epoch3": {
+      "num_agents": 2,
+      "max_epoch": 3,
+      "enable_write_invalidate_fence": true,
+      "enable_taint_gate_on_commit": true,
+      "reachable_states": 15124,
+      "explored_transitions": 54500,
+      "invariant_I1_violations": 0,
+      "invariant_I2_violations": 0,
+      "invariant_I3_deadlock_states": 0,
+      "first_counterexample": null
+    },
+    "mesikv_3_agents_epoch1": {
+      "num_agents": 3,
+      "max_epoch": 1,
+      "enable_write_invalidate_fence": true,
+      "enable_taint_gate_on_commit": true,
+      "reachable_states": 5010,
+      "explored_transitions": 27819,
+      "invariant_I1_violations": 0,
+      "invariant_I2_violations": 0,
+      "invariant_I3_deadlock_states": 0,
+      "first_counterexample": null
+    },
+    "total_verified_safe_states": 20134,
+    "canonical_multigranule_lease_order": {
+      "enforce_canonical_order": true,
+      "reachable_states": 5,
+      "deadlock_states": 0,
+      "counterexample_trace": null
+    },
+    "soundness_bug_injection_mutants": {
+      "mutant_M1_no_write_fence": {
+        "num_agents": 2,
+        "max_epoch": 1,
+        "enable_write_invalidate_fence": false,
+        "enable_taint_gate_on_commit": true,
+        "reachable_states": 306,
+        "explored_transitions": 1620,
+        "invariant_I1_violations": 434,
+        "invariant_I2_violations": 0,
+        "invariant_I3_deadlock_states": 0,
+        "first_counterexample": {
+          "invariant": "I1_ZeroStaleToolCacheHit",
+          "trace": [
+            "Agent[0].BeginReadToolMiss(snap_e=0)",
+            "Agent[0].FinishReadToolFill(snap_e=0)",
+            "Agent[0].BeginWriteGranule(M_lease)",
+            "Agent[0].CommitWriteGranule(e->1)",
+            "Agent[0].ReadToolHit(tc_epoch=0 < ws_epoch=1)"
+          ]
+        }
+      },
+      "mutant_M1b_async_toctou_fill_race": {
+        "num_agents": 2,
+        "max_epoch": 1,
+        "enable_write_invalidate_fence": true,
+        "enable_taint_gate_on_commit": true,
+        "reachable_states": 508,
+        "explored_transitions": 2366,
+        "invariant_I1_violations": 388,
+        "invariant_I2_violations": 0,
+        "invariant_I3_deadlock_states": 0,
+        "first_counterexample": {
+          "invariant": "I1_ZeroStaleToolCacheHit",
+          "trace": [
+            "Agent[0].BeginReadToolMiss(snap_e=0)",
+            "Agent[1].BeginWriteGranule(M_lease)",
+            "Agent[1].CommitWriteGranule(e->1)",
+            "Agent[0].FinishReadToolFill(snap_e=0)",
+            "Agent[0].ReadToolHit(tc_epoch=0 < ws_epoch=1)"
+          ]
+        }
+      },
+      "mutant_M2_no_taint_gate_leyline_bug": {
+        "num_agents": 2,
+        "max_epoch": 1,
+        "enable_write_invalidate_fence": true,
+        "enable_taint_gate_on_commit": false,
+        "reachable_states": 304,
+        "explored_transitions": 1176,
+        "invariant_I1_violations": 0,
+        "invariant_I2_violations": 70,
+        "invariant_I3_deadlock_states": 0,
+        "first_counterexample": {
+          "invariant": "I2_TaintBoundedCommitSafety",
+          "trace": [
+            "Agent[0].BeginReadToolMiss(snap_e=0)",
+            "Agent[0].FinishReadToolFill(snap_e=0)",
+            "Agent[0].BeginWriteGranule(M_lease)",
+            "Agent[0].CommitWriteGranule(e->1)",
+            "Agent[0].SourceOnlySplice(src_e=1,note_e=0)",
+            "Agent[0].AttemptActionCommit(src_ep=1, note_ep=0 < ws_epoch=1)"
+          ]
+        }
+      },
+      "mutant_M3_unordered_multigranule_deadlock": {
+        "enforce_canonical_order": false,
+        "reachable_states": 9,
+        "deadlock_states": 2,
+        "counterexample_trace": [
+          "Agent[0].AcquireLease(g=0)",
+          "Agent[1].AcquireLease(g=1)",
+          "DEADLOCK_CYCLIC_WAIT"
+        ]
+      }
+    }
+  }
+}

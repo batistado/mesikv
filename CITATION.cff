@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use MESI-KV or CoherenceBench-Agent in your research, please cite the following work."
+title: "MESI-KV: Cross-Layer Directory Coherence and Attention-Taint-Bounded Invalidation Across Mutable Workspaces, Semantic Tool Caches, and Disaggregated KV Pools"
+type: software
+authors:
+  - family-names: "Syed"
+    given-names: "Mohammed Kamran"
+    affiliation: "Google"
+version: 1.0.0
+date-released: "2026-11-14"
+license: Apache-2.0
+keywords:
+  - kv-cache
+  - cache-coherence
+  - mesi-protocol
+  - llm-agents
+  - attention-taint
+  - rotary-position-embedding
+  - disaggregated-inference

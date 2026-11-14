@@ -1,0 +1,293 @@
+% =============================================================================
+% MESI-KV: Formal Mathematical Proofs & Protocol Model Checking Appendix
+% Target Format: IEEEtran (IEEE TKDE / IEEE TPDS)
+% Usage: \input{theory/theorems_appendix} inside main manuscript (requires
+%        amsmath, amssymb, mathtools, booktabs, array).
+% =============================================================================
+
+\makeatletter
+\@ifundefined{proposition}{\newtheorem{proposition}{Proposition}}{}
+\@ifundefined{theorem}{\newtheorem{theorem}{Theorem}}{}
+\@ifundefined{lemma}{\newtheorem{lemma}{Lemma}}{}
+\@ifundefined{corollary}{\newtheorem{corollary}{Corollary}[theorem]}{}
+\@ifundefined{remark}{\newtheorem{remark}{Remark}}{}
+\@ifundefined{IEEEproof}{\newenvironment{IEEEproof}{\begin{proof}}{\end{proof}}}{}
+\makeatother
+
+\providecommand{\MESIKV}{\textsc{MESI-KV}}
+\providecommand{\Concord}{\textsc{Concord}}
+\providecommand{\Leyline}{\textsc{Leyline}}
+\providecommand{\PatchKV}{\textsc{PatchKV}}
+\providecommand{\RMSNorm}{\operatorname{RMSNorm}}
+\providecommand{\SwiGLU}{\operatorname{SwiGLU}}
+\providecommand{\SiLU}{\operatorname{SiLU}}
+\providecommand{\softmax}{\operatorname{softmax}}
+\providecommand{\Taint}{\operatorname{Taint}}
+\providecommand{\rothalf}{\operatorname{rot}_{\mathrm{half}}}
+\providecommand{\fl}{\operatorname{fl}}
+\providecommand{\osc}{\operatorname{osc}}
+
+\appendices
+\section{Formal Proofs of Surgical Perturbation Bounds and Coherence Invariants}
+\label{app:formal_proofs}
+
+\subsection{Architectural Setup and Block-DAG Notation}
+\label{app:subsec:setup}
+
+Consider a causal $L$-layer Pre-Norm Grouped-Query Attention (GQA) Transformer with hidden dimension $d$, $H$ query heads, $H_{\mathrm{kv}}$ key-value heads dividing $H$ ($G = H / H_{\mathrm{kv}}$), head dimension $d_h = d / H \in 2\mathbb{N}$, feed-forward width $d_{\mathrm{ff}}$, and readout matrix $W_{\mathrm{lm}} \in \mathbb{R}^{|\mathcal{V}| \times d}$. Let the prefix of $N$ tokens be partitioned into $M$ contiguous blocks $B_0, \dots, B_{M-1}$, followed by a terminal query block $B_T \equiv B_M$, with maximum block length $b_{\max} := \max_{0 \le u \le M} |B_u|$.
+
+At layer $\ell \in \{1, \dots, L\}$, for each token $j \in B_u$ at absolute sequence index $p_j \in \mathbb{Z}_{\ge 0}$ with input row $x_j^{(\ell-1)} \in \mathbb{R}^d$:
+\begin{align}
+z_j^{(\ell)} &= \RMSNorm_{\gamma_{\mathrm{attn}}^{(\ell)}, \epsilon_{\mathrm{rms}}}\!\big(x_j^{(\ell-1)}\big)
+  := \gamma_{\mathrm{attn}}^{(\ell)} \odot \frac{x_j^{(\ell-1)}}{r\big(x_j^{(\ell-1)}\big)},
+  \label{eq:app_rmsnorm} \\
+q_j^{(\ell,h)} &= R(p_j, \theta) W_Q^{(\ell,h)} z_j^{(\ell)}, \quad
+k_j^{(\ell,\bar{h})} = R(p_j, \theta) W_K^{(\ell,\bar{h})} z_j^{(\ell)}, \nonumber \\
+v_j^{(\ell,\bar{h})} &= W_V^{(\ell,\bar{h})} z_j^{(\ell)}, \quad
+\bar{h} = \lfloor (h - 1)/G \rfloor + 1,
+  \label{eq:app_qkv} \\
+o_j^{(\ell,h)} &= \sum_{i \le j} A_{j,i}^{(\ell,h)} v_i^{(\ell,\bar{h})}, \quad
+A_{j,i}^{(\ell,h)} = \frac{\exp\!\big(d_h^{-1/2}\langle q_j^{(\ell,h)}, k_i^{(\ell,\bar{h})}\rangle\big)}{\sum_{i' \le j} \exp\!\big(d_h^{-1/2}\langle q_j^{(\ell,h)}, k_{i'}^{(\ell,\bar{h})}\rangle\big)},
+  \label{eq:app_attn} \\
+y_j^{(\ell)} &= x_j^{(\ell-1)} + W_O^{(\ell)} \big[o_j^{(\ell,1)}; \dots; o_j^{(\ell,H)}\big],
+  \label{eq:app_attn_res} \\
+x_j^{(\ell)} &= y_j^{(\ell)} + \SwiGLU^{(\ell)}\!\Big(\RMSNorm_{\gamma_{\mathrm{mlp}}^{(\ell)}, \epsilon_{\mathrm{rms}}}\!\big(y_j^{(\ell)}\big)\Big),
+  \label{eq:app_mlp_res}
+\end{align}
+where $r(x) := \sqrt{\frac{1}{d}\|x\|_2^2 + \epsilon_{\mathrm{rms}}}$ ($\epsilon_{\mathrm{rms}} > 0$) and $\SwiGLU^{(\ell)}(z) := W_{\mathrm{down}}^{(\ell)}\big(\SiLU(W_{\mathrm{gate}}^{(\ell)} z) \odot (W_{\mathrm{up}}^{(\ell)} z)\big)$ with $\SiLU(t) = t / (1 + e^{-t})$. Final backbone representations apply $H_T^{(L)} := \RMSNorm_{\gamma_{\mathrm{final}}, \epsilon_{\mathrm{rms}}}(H_T^{\mathrm{raw},(L)})$ and emit logits $z_T = W_{\mathrm{lm}} h_T^{(L)}$ from the terminal row $h_T^{(L)}$.
+
+During pre-mutation execution ($\mathrm{pre}$), $\MESIKV$ records directed block influence ($0 \le m < u \le M - 1$, $\varepsilon > 0$) and upper-triangular DAG transitive taint:
+\begin{align}
+\mathcal{I}(B_u \leftarrow B_m) &:= \max_{\substack{\ell \in [L] \\ h \in [H]}}
+  \frac{\sum_{j \in B_u} \sum_{i \in B_m} A_{j,i}^{\mathrm{pre},(\ell,h)} \big\|v_i^{\mathrm{pre},(\ell,\bar{h})}\big\|_2}
+       {\sum_{j \in B_u} \big\|o_j^{\mathrm{pre},(\ell,h)}\big\|_2 + \varepsilon},
+  \label{eq:app_inf} \\
+\Taint(B_u, g) &:= \max_{B_s : g \in \mathcal{R}(B_s)} \Big(
+  \mathcal{I}(B_u \leftarrow B_s)
+  + \max_{s < m < u} \mathcal{I}(B_u \leftarrow B_m) \cdot \Taint(B_m, g)
+\Big). \label{eq:app_taint}
+\end{align}
+
+% -----------------------------------------------------------------------------
+\subsection{Proof of Proposition 1 (Relative RoPE Group Homomorphism)}
+\label{app:subsec:prop1}
+
+\begin{proposition}[Exactness of Relative RoPE Group Homomorphism on Cached Keys]
+\label{prop:rope_homomorphism}
+Let $d_h \in 2\mathbb{N}$, base $b > 1$, and position-linear frequencies $\theta_m = b^{-2m / d_h}$ ($0 \le m < d_h/2$). For $p \in \mathbb{Z}$, define the half-split rotary operator $R(p, \theta) : \mathbb{R}^{d_h} \to \mathbb{R}^{d_h}$ by
+\begin{equation}
+R(p, \theta) x := \cos(p D_\Theta) x + \sin(p D_\Theta) \rothalf(x), \quad
+\rothalf\!\begin{bmatrix} x^{(1)} \\ x^{(2)} \end{bmatrix} := \begin{bmatrix} -x^{(2)} \\ x^{(1)} \end{bmatrix},
+\label{eq:app_rope_def}
+\end{equation}
+where $D_\Theta = \operatorname{diag}(\theta, \theta) \in \mathbb{R}^{d_h \times d_h}$. Then:
+\begin{enumerate}
+  \item \textbf{Exact Group Homomorphism:} $R(p, \theta)$ is orthogonally conjugate to $SO(2)^{d_h/2} \subset SO(d_h)$ and satisfies $R(p + \Delta, \theta) = R(\Delta, \theta) R(p, \theta)$ for all $p \in \mathbb{Z}_{\ge 0}$ and signed shifts $\Delta \in \mathbb{Z}$ ($p + \Delta \ge 0$). Rotating cached post-RoPE keys $k(p) = R(p, \theta)\tilde{k}$ by $R(\Delta, \theta)$ recovers $k(p + \Delta)$ with zero algebraic error, preserves $\|R(\Delta, \theta) k\|_2 = \|k\|_2$, and preserves relative attention inner products $\langle R(q+\Delta, \theta)\tilde{q}, R(\Delta, \theta) k(p)\rangle = \tilde{q}^\top R(p - q, \theta)\tilde{k}$.
+  \item \textbf{IEEE-754 FP16 Rounding Bound:} Let $\mathbb{F}_{16}$ ($u_{16} = 2^{-11}$) and $\mathbb{F}_{32}$ ($u_{32} = 2^{-24}$) denote IEEE-754 binary16 and binary32 under round-to-nearest-even. For any cached key $k \in \mathbb{F}_{16}^{d_h}$, the mixed-precision shift kernel $\widehat{R}_\Delta(k) := \fl_{16}(\fl_{32}(R(\Delta, \theta) k))$ satisfies (absent overflow/underflow)
+  \begin{equation}
+  \big\|\widehat{R}_\Delta(k) - R(\Delta, \theta) k\big\|_2
+    \le \big(u_{16} + 3.01\sqrt{2}\, u_{32}\big) \|k\|_2
+    \le \sqrt{2}\, u_{16} \|k\|_2.
+  \label{eq:app_rope_fp16}
+  \end{equation}
+\end{enumerate}
+\end{proposition}
+
+\begin{IEEEproof}
+\emph{Part 1:} Write $\rothalf(x) = J_{\mathrm{hs}} x$ with skew-symmetric symplectic block matrix
+$J_{\mathrm{hs}} = \begin{bsmallmatrix} 0 & -I_{d_h/2} \\ I_{d_h/2} & 0 \end{bsmallmatrix}$, satisfying $J_{\mathrm{hs}}^\top = -J_{\mathrm{hs}}$ and $J_{\mathrm{hs}}^2 = -I_{d_h}$. Since $D_\Theta = \operatorname{diag}(\theta, \theta)$ repeats identical diagonal blocks, $D_\Theta J_{\mathrm{hs}} = J_{\mathrm{hs}} D_\Theta$. Setting $A_\theta := D_\Theta J_{\mathrm{hs}} \in \mathfrak{so}(d_h)$, we have $(p A_\theta)^{2r} = (-1)^r (p D_\Theta)^{2r} I_{d_h}$ and $(p A_\theta)^{2r+1} = (-1)^r (p D_\Theta)^{2r+1} J_{\mathrm{hs}}$, so the matrix exponential sums exactly to
+\begin{equation}
+\exp(p A_\theta) = \cos(p D_\Theta) I_{d_h} + \sin(p D_\Theta) J_{\mathrm{hs}} = R(p, \theta).
+\end{equation}
+Conjugating by the coordinate-interleaving permutation $\Pi \in O(d_h)$ ($[x_0, x_{d_h/2}, x_1, x_{d_h/2+1}, \dots]^\top = \Pi x$) yields $\Pi R(p, \theta)\Pi^\top = \bigoplus_{m=0}^{d_h/2 - 1} \begin{bsmallmatrix} \cos(p\theta_m) & -\sin(p\theta_m) \\ \sin(p\theta_m) & \cos(p\theta_m) \end{bsmallmatrix} \in SO(2)^{d_h/2}$. Because $[p A_\theta, \Delta A_\theta] = 0$ for all $p \in \mathbb{Z}_{\ge 0}$ and $\Delta \in \mathbb{Z}$,
+\begin{equation}
+R(\Delta, \theta) R(p, \theta) = \exp(\Delta A_\theta)\exp(p A_\theta) = \exp\!\big((p + \Delta) A_\theta\big) = R(p + \Delta, \theta).
+\end{equation}
+Hence $R(\Delta, \theta) k(p) = R(\Delta, \theta) R(p, \theta)\tilde{k} = R(p + \Delta, \theta)\tilde{k} = k(p + \Delta)$. Orthogonality $R(s, \theta)^\top = R(-s, \theta)$ gives $\|R(\Delta, \theta)k\|_2 = \|k\|_2$ and $\langle R(q+\Delta,\theta)\tilde{q}, R(p+\Delta,\theta)\tilde{k}\rangle = \tilde{q}^\top R(p - q, \theta)\tilde{k}$.
+
+\emph{Part 2:} Since $\mathbb{F}_{16} \subset \mathbb{F}_{32}$, promotion $\fl_{32}(k) = k$ is exact. On each 2D plane $k^{(m)} = (k_m, k_{m+d_h/2})$ with exact rotated vector $y^{(m)} = R_2(\Delta\theta_m) k^{(m)}$ ($\|y^{(m)}\|_2 = \|k^{(m)}\|_2$), $\mathbb{F}_{32}$ trigonometric evaluation ($\le u_{32}$), two products, and one addition obey Higham's standard rounding model:
+\begin{equation}
+\big|y_r^{(32,m)} - y_r^{(m)}\big|
+  \le \big((1 + u_{32})^3 - 1\big)\big(|k_m|\,|\cos(\Delta\theta_m)| + |k_{m+d_h/2}|\,|\sin(\Delta\theta_m)|\big)
+  \le 3.01\, u_{32} \big\|k^{(m)}\big\|_2,
+\end{equation}
+for $r \in \{1, 2\}$ via Cauchy--Schwarz. Summing squares over $r$ and $m$ gives $\|y^{(32)} - R(\Delta, \theta)k\|_2 \le 3.01\sqrt{2}\, u_{32}\|k\|_2$. Casting to $\mathbb{F}_{16}$ introduces $\|\fl_{16}(y^{(32)}) - y^{(32)}\|_2 \le u_{16}\|y^{(32)}\|_2 \le u_{16}(1 + 3.01\sqrt{2}\, u_{32})\|k\|_2$. By the triangle inequality, $\|\widehat{R}_\Delta(k) - R(\Delta,\theta)k\|_2 \le (u_{16} + 3.01\sqrt{2}(1 + u_{16})u_{32})\|k\|_2 < 1.0006\, u_{16}\|k\|_2 < \sqrt{2}\, u_{16}\|k\|_2$. Furthermore, on standard-normal Qwen2.5 FP16 key tensors of shape $[1, H_{\mathrm{kv}}, 64, 128]$, extreme coordinates fall in $[4, 8) = [2^2, 2^3)$, where $\operatorname{ULP}_{16}([4, 8)) = 2^{2 - 10} = 2^{-8} = 0.00390625$, matching our empirical pilot discrepancy exactly.
+\end{IEEEproof}
+
+% -----------------------------------------------------------------------------
+\subsection{Supporting Sublayer Lipschitz Lemmas}
+\label{app:subsec:sublayer_lemmas}
+
+\begin{lemma}[Lifted-Sphere Secant Bound for RMSNorm]
+\label{lem:rmsnorm_secant}
+For all $\gamma \in \mathbb{R}^d$, $\epsilon_{\mathrm{rms}} > 0$, reference $x \in \mathbb{R}^d$, and arbitrary $\hat{x} \in \mathbb{R}^d$,
+\begin{equation}
+\big\|\RMSNorm_{\gamma, \epsilon_{\mathrm{rms}}}(\hat{x}) - \RMSNorm_{\gamma, \epsilon_{\mathrm{rms}}}(x)\big\|_2
+  \le \frac{2\|\gamma\|_\infty}{r(x) + \sqrt{\epsilon_{\mathrm{rms}}}} \|\hat{x} - x\|_2
+  \le \frac{\|\gamma\|_\infty}{\sqrt{\epsilon_{\mathrm{rms}}}} \|\hat{x} - x\|_2.
+\label{eq:app_rmsnorm_lip}
+\end{equation}
+\end{lemma}
+
+\begin{IEEEproof}
+Lift $x, \hat{x}$ to $\tilde{x} = [x; \sqrt{d\epsilon_{\mathrm{rms}}}], \tilde{\hat{x}} = [\hat{x}; \sqrt{d\epsilon_{\mathrm{rms}}}] \in \mathbb{R}^{d+1}$, noting $\|\tilde{\hat{x}} - \tilde{x}\|_2 = \|\hat{x} - x\|_2$, $\|\tilde{x}\|_2 = \sqrt{d}\, r(x)$, and $\|\tilde{\hat{x}}\|_2 = \sqrt{d}\, r(\hat{x}) \ge \sqrt{d\epsilon_{\mathrm{rms}}}$. For any nonzero $u, v \in \mathbb{R}^{d+1}$ with $R = \|u\|_2$, $r_v = \|v\|_2$, $t = r_v / R > 0$, and $s = 1 - \frac{\langle u, v\rangle}{R r_v} \in [0, 2]$,
+\begin{equation}
+4\|u - v\|_2^2 - (R + r_v)^2\left\|\frac{u}{R} - \frac{v}{r_v}\right\|_2^2
+  = R^2\Big[4\big((1 - t)^2 + 2ts\big) - 2s(1 + t)^2\Big]
+  = 2 R^2 (1 - t)^2 (2 - s) \ge 0.
+\end{equation}
+Hence $\|\tilde{\hat{x}} / \|\tilde{\hat{x}}\|_2 - \tilde{x} / \|\tilde{x}\|_2\|_2 \le \frac{2\|\hat{x} - x\|_2}{\sqrt{d}(r(x) + r(\hat{x}))}$. Scaling the first $d$ coordinates by $\sqrt{d}\operatorname{diag}(\gamma)$ and using $r(\hat{x}) \ge \sqrt{\epsilon_{\mathrm{rms}}}$ gives \eqref{eq:app_rmsnorm_lip}.
+\end{IEEEproof}
+
+\begin{lemma}[Global Lipschitz Continuity of Pre-RMSNorm SwiGLU]
+\label{lem:swiglu_lip}
+Let $\kappa_{\mathrm{silu}} := \sup_{t \in \mathbb{R}} |\SiLU'(t)| \approx 1.099839$ and $\|W\|_{2,\infty} := \max_r \|W_{r,:}\|_2$. For all $Y, \hat{Y} \in \mathbb{R}^{n \times d}$, the residual MLP map $f_{\mathrm{mlp}}^{(\ell)}(Y) = Y + \SwiGLU^{(\ell)}(\RMSNorm_{\gamma_{\mathrm{mlp}}^{(\ell)}}(Y))$ satisfies $\|f_{\mathrm{mlp}}^{(\ell)}(\hat{Y}) - f_{\mathrm{mlp}}^{(\ell)}(Y)\|_F \le \alpha_{\mathrm{mlp}}^{(\ell)} \|\hat{Y} - Y\|_F$ with $\alpha_{\mathrm{mlp}}^{(\ell)} := 1 + L_{\mathrm{SwiGLU}}^{(\ell)} L_{\mathrm{rms,mlp}}^{(\ell)}$ and
+\begin{equation}
+L_{\mathrm{SwiGLU}}^{(\ell)} := \big\|W_{\mathrm{down}}^{(\ell)}\big\|_2
+  \Big(\kappa_{\mathrm{silu}}\big\|W_{\mathrm{gate}}^{(\ell)}\big\|_2 \big\|W_{\mathrm{up}}^{(\ell)}\big\|_{2,\infty}
+  + \big\|W_{\mathrm{gate}}^{(\ell)}\big\|_{2,\infty} \big\|W_{\mathrm{up}}^{(\ell)}\big\|_2\Big)
+  \|\gamma_{\mathrm{mlp}}^{(\ell)}\|_\infty \sqrt{d}.
+\label{eq:app_swiglu_lip}
+\end{equation}
+\end{lemma}
+
+\begin{IEEEproof}
+Every normalized row $z = \RMSNorm_{\gamma_{\mathrm{mlp}}^{(\ell)}}(y)$ satisfies $\|z\|_2 < R_{\mathrm{mlp}}^{(\ell)} := \|\gamma_{\mathrm{mlp}}^{(\ell)}\|_\infty \sqrt{d}$. Thus $\|W_{\mathrm{up}}^{(\ell)}\hat{z}\|_\infty \le \|W_{\mathrm{up}}^{(\ell)}\|_{2,\infty} R_{\mathrm{mlp}}^{(\ell)}$ and $\|\SiLU(W_{\mathrm{gate}}^{(\ell)} z)\|_\infty \le \|W_{\mathrm{gate}}^{(\ell)} z\|_\infty \le \|W_{\mathrm{gate}}^{(\ell)}\|_{2,\infty} R_{\mathrm{mlp}}^{(\ell)}$ (since $|\SiLU(t)| \le |t|$). Expanding $\SiLU(\hat{a})\odot\hat{b} - \SiLU(a)\odot b = (\SiLU(\hat{a}) - \SiLU(a))\odot\hat{b} + \SiLU(a)\odot(\hat{b} - b)$ and applying Lemma~\ref{lem:rmsnorm_secant} row-wise establishes \eqref{eq:app_swiglu_lip}.
+\end{IEEEproof}
+
+\begin{lemma}[Unweighted and Attention-Weighted Softmax Perturbation]
+\label{lem:softmax_lip}
+For any $s, \hat{s} \in \mathbb{R}^n$ with $\delta = \hat{s} - s$, $p = \softmax(s)$, $\hat{p} = \softmax(\hat{s})$, and $\osc(\delta) := \max_i \delta_i - \min_i \delta_i$:
+\begin{equation}
+\|\hat{p} - p\|_1 \le \|\hat{s} - s\|_\infty
+\qquad \text{and} \qquad
+\|\hat{p} - p\|_1 \le 2 e^{\osc(\delta)} \sum_{i=1}^n p_i |\delta_i|.
+\label{eq:app_softmax_lip}
+\end{equation}
+\end{lemma}
+
+\begin{IEEEproof}
+Along $p(t) = \softmax(s + t\delta)$, $p_i'(t) = p_i(t)(\delta_i - \mathbb{E}_{p(t)}[\delta])$. By Popoviciu's variance inequality, $\|p'(t)\|_1 \le \sqrt{\operatorname{Var}_{p(t)}(\delta)} \le \frac{1}{2}\osc(\delta) \le \|\delta\|_\infty$, giving the first bound upon integrating over $t \in [0, 1]$. Alternatively, $\|p'(t)\|_1 \le \sum_i p_i(t)|\delta_i| + \sum_k p_k(t)|\delta_k| = 2\sum_i p_i(t)|\delta_i|$, and $p_i(t) = \frac{p_i e^{t\delta_i}}{\sum_k p_k e^{t\delta_k}} \le e^{\osc(\delta)} p_i$ yields the second bound.
+\end{IEEEproof}
+
+% -----------------------------------------------------------------------------
+\subsection{Proof of Theorem 1 and Corollary 1.1}
+\label{app:subsec:thm1}
+
+\begin{theorem}[Transitive Output Perturbation Bound under Surgical KV Reconciliation]
+\label{thm:surgical_perturbation}
+Suppose granule $g \in \mathcal{G}$ mutates $B_s \to B_s'$ with length shift $\Delta = |B_s'| - |B_s|$ (where either $s = 0$ with arbitrary $\Delta \in \mathbb{Z}$, $|B_0'| \ge 1$, or $s \in \{0, \dots, M-1\}$ with $\Delta = 0$), and $v_{\min} := \min_{\ell, \bar{h}, i \in B_{0:M-1}} \|v_i^{\mathrm{pre},(\ell,\bar{h})}\|_2 > 0$. Let $\MESIKV$ recompute $B_s'$ and all tainted blocks $\mathcal{D}(\tau_{\mathrm{kv}}) = \{B_u : u > s, \Taint(B_u, g) > \tau_{\mathrm{kv}}\}$ in topological order while retaining clean blocks $B_c \notin \mathcal{D}(\tau_{\mathrm{kv}})$ ($c > s$) with $\widehat{R}_\Delta$-shifted keys. Define $\beta_X^{(\ell,h)} := \|W_X^{(\ell,h)}\|_2 \|\gamma_{\mathrm{attn}}^{(\ell)}\|_\infty \sqrt{d}$ ($X \in \{Q, K, V\}$), $L_{\mathrm{rms},\bullet}^{(\ell)} := \frac{2\|\gamma_\bullet^{(\ell)}\|_\infty}{r_{\min,\bullet}^{(\ell)} + \sqrt{\epsilon_{\mathrm{rms}}}}$, and
+\begin{align}
+\kappa_Q^{(\ell,h)} &:= \frac{\beta_V^{(\ell,h)} \beta_K^{(\ell,h)}}{\sqrt{d_h}} \big\|W_Q^{(\ell,h)}\big\|_2, \qquad
+\kappa_{KV}^{(\ell,h)} := \frac{\beta_V^{(\ell,h)} \beta_Q^{(\ell,h)}}{\sqrt{d_h}} \big\|W_K^{(\ell,\bar{h})}\big\|_2 + \big\|W_V^{(\ell,\bar{h})}\big\|_2, \nonumber \\
+L_{\mathrm{attn,ctx}}^{(\ell)} &:= \big\|W_O^{(\ell)}\big\|_2 L_{\mathrm{rms,attn}}^{(\ell)} \sqrt{b_{\max} \sum_{h=1}^H \big(\kappa_{KV}^{(\ell,h)}\big)^2}, \qquad
+L_{\mathrm{attn,self}}^{(\ell)} := \big\|W_O^{(\ell)}\big\|_2 L_{\mathrm{rms,attn}}^{(\ell)} \sqrt{\sum_{h=1}^H \big(\kappa_Q^{(\ell,h)}\big)^2} + L_{\mathrm{attn,ctx}}^{(\ell)}, \nonumber \\
+\Lambda_{\mathrm{mut}}^{(\ell,h)} &:= \max\!\left(1, \frac{|B_s'|}{|B_s|}\right)\exp\!\left(\frac{2\beta_Q^{(\ell,h)}\beta_K^{(\ell,h)}}{\sqrt{d_h}}\right), \qquad
+\Lambda_{\mathrm{osc}}^{(\ell,h)} := \max\!\left(1, \frac{|B_s|}{|B_s'|}\right)\exp\!\left(\frac{4\beta_Q^{(\ell,h)}\beta_K^{(\ell,h)}}{\sqrt{d_h}}\right), \nonumber \\
+\mu_{\mathrm{dir}}^{(\ell,h)} &:= \left(1 + \frac{(1 + 2\Lambda_{\mathrm{mut}}^{(\ell,h)})\beta_V^{(\ell,h)}}{v_{\min}}\right)\big(b_{\max}\beta_V^{(\ell,h)} + \varepsilon\big), \nonumber \\
+\mu_{\mathrm{ind}}^{(\ell,h)} &:= \Lambda_{\mathrm{osc}}^{(\ell,h)} \frac{b_{\max}\beta_V^{(\ell,h)} + \varepsilon}{v_{\min}} L_{\mathrm{rms,attn}}^{(\ell)}\!\left(\frac{2\beta_V^{(\ell,h)}\beta_Q^{(\ell,h)}}{\sqrt{d_h}}\big\|W_K^{(\ell,\bar{h})}\big\|_2 + \big\|W_V^{(\ell,\bar{h})}\big\|_2\right), \nonumber \\
+\Gamma_{\mathrm{dir}}^{(\ell)} &:= \big\|W_O^{(\ell)}\big\|_2 \sqrt{\sum_{h=1}^H \big(\mu_{\mathrm{dir}}^{(\ell,h)}\big)^2}, \qquad
+\Gamma_{\mathrm{ind}}^{(\ell)} := \big\|W_O^{(\ell)}\big\|_2 \sqrt{\sum_{h=1}^H \big(\mu_{\mathrm{ind}}^{(\ell,h)}\big)^2}.
+\end{align}
+Then the terminal query representation satisfies
+\begin{equation}
+\big\|\hat{H}_T^{(L)} - H_T^{\mathrm{oracle},(L)}\big\|_F \le C_L \cdot \tau_{\mathrm{kv}} + \varepsilon_{\mathrm{fp16}}(\Delta),
+\label{eq:app_thm1_bound}
+\end{equation}
+where $C_L := L_{\mathrm{rms,final}} \bar{C}_L$ is given by the closed-form coupled recursion ($\tilde{C}_0 = \bar{C}_0 = 0$, $(M-2)_+ = \max(0, M-2)$):
+\begin{align}
+\tilde{C}_\ell &= \alpha_{\mathrm{mlp}}^{(\ell)} \Big[\big(1 + L_{\mathrm{attn,self}}^{(\ell)}\big)\tilde{C}_{\ell-1}
+  + \max\!\big(\Gamma_{\mathrm{dir}}^{(\ell)},\; (M - 2)_+ \Gamma_{\mathrm{ind}}^{(\ell)} \tilde{C}_{\ell-1}\big)\Big],
+  \label{eq:app_ctilde_rec} \\
+\bar{C}_\ell &= \alpha_{\mathrm{mlp}}^{(\ell)} \Big[\big(1 + L_{\mathrm{attn,self}}^{(\ell)}\big)\bar{C}_{\ell-1}
+  + L_{\mathrm{attn,ctx}}^{(\ell)} \max\!\big(\tilde{C}_{\ell-1}, \bar{C}_{\ell-1}\big)\Big],
+  \label{eq:app_cbar_rec}
+\end{align}
+with $\bar{C}_1 = C_1 = 0$ identically, and $\varepsilon_{\mathrm{fp16}}(\Delta) = O(u_{16})$ vanishing in exact arithmetic.
+\end{theorem}
+
+\begin{IEEEproof}
+In exact arithmetic ($\varepsilon_{\mathrm{fp16}} = 0$), write $(\cdot)^\star \equiv (\cdot)^{\mathrm{oracle}}$. For $u \le s$, $\MESIKV$ and $\Concord$ produce identical states ($E_u^{(\ell)} = 0$, $\hat{K}_u^{(\ell)} = K_u^{\star,(\ell)}$, $\hat{V}_u^{(\ell)} = V_u^{\star,(\ell)}$). Set $\tilde{E}_u^{(\ell)} := \|H_u^{\mathrm{pre},(\ell)} - H_u^{\star,(\ell)}\|_F$ for $u \in \{s+1, \dots, M-1\}$ and $E_u^{(\ell)} := \|\hat{H}_u^{(\ell)} - H_u^{\star,(\ell)}\|_F$ for $u \in \mathcal{D}(\tau_{\mathrm{kv}}) \cup \{T\}$. We prove by joint induction on $\ell \in \{0, \dots, L\}$ and topological block order $u$ that: (IH-1) $\tilde{E}_u^{(\ell)} \le \tilde{C}_\ell \Taint(B_u, g)$ for all $s < u < M$; and (IH-2) $E_u^{(\ell)} \le \bar{C}_\ell \tau_{\mathrm{kv}}$ for all $u \in \mathcal{D}(\tau_{\mathrm{kv}}) \cup \{T\}$. At $\ell = 0$, unmutated token embeddings match identically, giving $\tilde{E}_u^{(0)} = 0$ and $E_u^{(0)} = 0$.
+
+\emph{Step $\ell - 1 \implies \ell$ for IH-1:} Fix $u \in \{s+1, \dots, M-1\}$. Since $s = 0$ or $\Delta = 0$, Proposition~\ref{prop:rope_homomorphism} aligns `pre` queries and keys on $m \neq s$ to the `oracle` frame via $R(\Delta, \theta)$ without altering $A_{j,i}^{\mathrm{pre},(\ell,h)}$. Decompose $O_u^{\star,(\ell,h)} - O_u^{\mathrm{pre},(\ell,h)}$ via two intermediate states:
+(a) Replacing only $(K_s^{\mathrm{pre}}, V_s^{\mathrm{pre}})$ by $(K_{s'}^\star, V_{s'}^\star)$ yields output $\tilde{o}_j$ with partition weights $p_s = \sum_{i \in B_s} A_{j,i}^{\mathrm{pre}}$ and $\tilde{p}_{s'} = \frac{Z_{s'}}{Z_{s'} + Z_{-s}} \le \Lambda_{\mathrm{mut}}^{(\ell,h)} p_s$. Writing $\tilde{o}_j - o_j^{\mathrm{pre}} = \tilde{p}_{s'}(\bar{v}_{j,s'}^\star - \bar{v}_{j,-s}^{\mathrm{pre}}) + p_s \bar{v}_{j,-s}^{\mathrm{pre}} - \sum_{i \in B_s} A_{j,i}^{\mathrm{pre}} v_i^{\mathrm{pre}}$ and bounding $p_s \le v_{\min}^{-1}\sum_{i \in B_s} A_{j,i}^{\mathrm{pre}}\|v_i^{\mathrm{pre}}\|_2$ yields $\|\tilde{O}_u^{(\ell,h)} - O_u^{\mathrm{pre},(\ell,h)}\|_F \le \mu_{\mathrm{dir}}^{(\ell,h)} \mathcal{I}(B_u \leftarrow B_s)$.
+(b) Updating intermediate blocks $s < m < u$ from `pre` to `oracle` (holding $B_u$'s query and intra-block K/V fixed) produces output $O_u^{\mathrm{2a},(\ell,h)}$. Along the segment $s(t)$, bounded logits in $[-S_{\max}, S_{\max}]$ ($S_{\max} = \beta_Q^{(\ell,h)}\beta_K^{(\ell,h)}/\sqrt{d_h}$) imply $A_{j,i}(t) \le \Lambda_{\mathrm{osc}}^{(\ell,h)} A_{j,i}^{\mathrm{pre}}$. Applying Lemma~\ref{lem:softmax_lip} (second bound), Lemma~\ref{lem:rmsnorm_secant}, and IH-1 on $m < u$ gives $\|O_u^{\mathrm{2a},(\ell,h)} - \tilde{O}_u^{(\ell,h)}\|_F \le \mu_{\mathrm{ind}}^{(\ell,h)}\sum_{m=s+1}^{u-1} \mathcal{I}(B_u \leftarrow B_m)\tilde{E}_m^{(\ell-1)} \le (M-2)_+ \mu_{\mathrm{ind}}^{(\ell,h)}\tilde{C}_{\ell-1}\max_{s < m < u}\mathcal{I}(B_u \leftarrow B_m)\Taint(B_m, g)$.
+(c) Updating $B_u$'s own query and intra-block K/V via Lemma~\ref{lem:softmax_lip} (first bound) adds at most $L_{\mathrm{attn,self}}^{(\ell)}\tilde{E}_u^{(\ell-1)}$. Combining (a)--(c) across heads, adding the residual, applying Lemma~\ref{lem:swiglu_lip}, and using $A x + B y \le \max(A, B)(x + y)$ with $x + y = \Taint(B_u, g)$ establishes $\tilde{E}_u^{(\ell)} \le \tilde{C}_\ell \Taint(B_u, g)$.
+
+\emph{Step $\ell - 1 \implies \ell$ for IH-2:} Fix $u \in \mathcal{D}(\tau_{\mathrm{kv}}) \cup \{T\}$. For every $s < m < u$, if $m \notin \mathcal{D}(\tau_{\mathrm{kv}})$, then $\Taint(B_m, g) \le \tau_{\mathrm{kv}}$, so Proposition~\ref{prop:rope_homomorphism} and IH-1 bound its layer-$(\ell-1)$ source discrepancy by $\tilde{E}_m^{(\ell-1)} \le \tilde{C}_{\ell-1}\tau_{\mathrm{kv}}$; if $m \in \mathcal{D}(\tau_{\mathrm{kv}})$, IH-2 bounds its discrepancy by $E_m^{(\ell-1)} \le \bar{C}_{\ell-1}\tau_{\mathrm{kv}}$. Applying Lemma~\ref{lem:softmax_lip} (first bound), Minkowski's inequality across $(j, h)$, the attention residual, and Lemma~\ref{lem:swiglu_lip} yields $E_u^{(\ell)} \le \bar{C}_\ell \tau_{\mathrm{kv}}$. Applying Lemma~\ref{lem:rmsnorm_secant} to the final RMSNorm at $u = T, \ell = L$ yields $C_L = L_{\mathrm{rms,final}}\bar{C}_L$. In IEEE-754 FP16, Proposition~\ref{prop:rope_homomorphism} bounds clean-block key-shift rounding by $\sqrt{2}\,u_{16}\beta_K^{(\ell,h)}$, accumulating linearly into $\varepsilon_{\mathrm{fp16}}(\Delta)$.
+\end{IEEEproof}
+
+\begin{corollary}[Greedy Next-Token Exactness Margin Condition]
+\label{cor:greedy_margin}
+Let $\gamma_T := z_{(1)}^{\mathrm{oracle}} - z_{(2)}^{\mathrm{oracle}} > 0$ denote the oracle top-1 vs.\ top-2 logit margin at $B_T$. Whenever
+\begin{equation}
+\gamma_T > 2 \|W_{\mathrm{lm}}\|_2 \big(C_L \tau_{\mathrm{kv}} + \varepsilon_{\mathrm{fp16}}(\Delta)\big),
+\label{eq:app_margin_cond}
+\end{equation}
+surgical reconciliation emits the exact oracle greedy token: $\arg\max_{v \in \mathcal{V}} \hat{z}_v = \arg\max_{v \in \mathcal{V}} z_v^{\mathrm{oracle}}$.
+\end{corollary}
+
+\begin{IEEEproof}
+By Theorem~\ref{thm:surgical_perturbation}, $\|\hat{z} - z^{\mathrm{oracle}}\|_\infty \le \|W_{\mathrm{lm}}(\hat{h}_T^{(L)} - h_T^{\mathrm{oracle},(L)})\|_2 \le \|W_{\mathrm{lm}}\|_2 (C_L \tau_{\mathrm{kv}} + \varepsilon_{\mathrm{fp16}}(\Delta))$. For $v^\star = \arg\max_v z_v^{\mathrm{oracle}}$ and any $v \neq v^\star$, $\hat{z}_{v^\star} - \hat{z}_v \ge \gamma_T - 2\|\hat{z} - z^{\mathrm{oracle}}\|_\infty > 0$.
+\end{IEEEproof}
+
+% -----------------------------------------------------------------------------
+\subsection{Proof of Lemma 1 (Extreme-Value Order-Statistic Calibration)}
+\label{app:subsec:lemma1}
+
+\begin{lemma}[Extreme-Value Calibration $\tau_{\mathrm{kv}}(L, H)$ Across Model Scales]
+\label{lem:evt_calibration}
+Suppose for a clean distractor block $B_u$ unrelated to $B_s$ ($\mathcal{H}_0$), each per-head score $Z_{\ell,h} := \mathcal{I}^{(\ell,h)}(B_u \leftarrow B_s)$ across $(\ell, h) \in [L]\times [H]$ satisfies the $(\sigma_0^2, c_0)$-sub-Gamma bound $\ln \mathbb{E}[e^{\lambda(Z_{\ell,h} - \mu_0)}] \le \frac{\lambda^2 \sigma_0^2}{2(1 - c_0\lambda)}$ for $\lambda \in (0, 1/c_0)$ ($c_0 \ge 0$). Then: (i) $\mathbb{E}_{\mathcal{H}_0}[\max_{\ell,h} Z_{\ell,h}] \le \mu_0 + \sigma_0\sqrt{2\ln(LH)} + c_0\ln(LH)$ (with $\mathbb{E}_{\mathcal{H}_0}[\max_{\ell,h} Z_{\ell,h}] \asymp \mu_0 + \sigma_0\sqrt{2\ln(LH)}$ under i.i.d.\ Gaussian heads); and (ii) defining the baseline shift $\beta(L, H) := \mu_0 + \sigma_0\sqrt{2\ln(LH)} + c_0\ln(LH)$ and scale-invariant excess influence $\tilde{\mathcal{I}}(B_u \leftarrow B_s) := \max(0, \mathcal{I}(B_u \leftarrow B_s) - \beta(L, H))$, for any $\delta \in (0, 1)$ and \textbf{arbitrary cross-layer/cross-head correlation}, setting $\tau_{\mathrm{kv}}(L, H; \delta) := \mu_0 + \sigma_0\sqrt{2\ln(LH/\delta)} + c_0\ln(LH/\delta)$ and $\tilde{\tau}_{\mathrm{kv}}(\delta) := \sigma_0\sqrt{2\ln(1/\delta)} + c_0\ln(1/\delta)$ guarantees
+\begin{equation}
+\mathbb{P}_{\mathcal{H}_0}\!\Big(\mathcal{I}(B_u \leftarrow B_s) > \tau_{\mathrm{kv}}(L, H; \delta)\Big) \le \delta, \qquad
+\mathbb{P}_{\mathcal{H}_0}\!\Big(\tilde{\mathcal{I}}(B_u \leftarrow B_s) > \tilde{\tau}_{\mathrm{kv}}(\delta)\Big) \le \delta.
+\label{eq:app_lemma1_fpr}
+\end{equation}
+\end{lemma}
+
+\begin{IEEEproof}
+For $W = \max_{\ell,h}(Z_{\ell,h} - \mu_0)$ and $\lambda \in (0, 1/c_0)$, Jensen's inequality gives $e^{\lambda \mathbb{E}[W]} \le \sum_{\ell,h} \mathbb{E}[e^{\lambda(Z_{\ell,h} - \mu_0)}] \le LH \exp(\frac{\lambda^2\sigma_0^2}{2(1 - c_0\lambda)})$. Minimizing $\frac{\ln(LH)}{\lambda} + \frac{\lambda\sigma_0^2}{2(1 - c_0\lambda)}$ at $\lambda_\star = \frac{\sqrt{2\ln(LH)}}{\sigma_0 + c_0\sqrt{2\ln(LH)}}$ proves (i). For (ii), Chernoff optimization gives $\mathbb{P}_{\mathcal{H}_0}(Z_{\ell,h} - \mu_0 > \sigma_0\sqrt{2t} + c_0 t) \le e^{-t}$ for all $t > 0$. Setting $t = \ln(LH/\delta)$ and taking Boole's union bound over all $LH$ heads (valid under arbitrary dependence) yields $\mathbb{P}_{\mathcal{H}_0}(\max_{\ell,h} Z_{\ell,h} > \tau_{\mathrm{kv}}(L, H; \delta)) \le LH \cdot (\delta / LH) = \delta$. Subadditivity $\sqrt{2\ln(LH) + 2\ln(1/\delta)} \le \sqrt{2\ln(LH)} + \sqrt{2\ln(1/\delta)}$ implies $\beta(L, H) + \tilde{\tau}_{\mathrm{kv}}(\delta) \ge \tau_{\mathrm{kv}}(L, H; \delta)$, proving the second inequality in \eqref{eq:app_lemma1_fpr}.
+\end{IEEEproof}
+
+% -----------------------------------------------------------------------------
+\subsection{Proof of Theorem 2 (Distributed \MESIKV{} Coherence Invariant)}
+\label{app:subsec:thm2}
+
+\begin{table*}[t]
+\centering
+\caption{Summary of Distributed \MESIKV{} Directory Transitions and Exhaustive BFS Model-Checking Verification ($20{,}134$ Safe States).}
+\label{tab:app_mesi_protocol}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{p{3.1cm}p{5.0cm}p{8.5cm}}
+\toprule
+\textbf{Transition} & \textbf{Atomic Directory Guard} & \textbf{State Update \& Coherence Fencing Action} \\
+\midrule
+\texttt{ReadToolHit}$(p, k)$ & $\sigma_{\mathrm{tc}}(E_k) = \mathrm{S} \land \forall g \in \mathcal{R}(k): \mathrm{writer}(g) = \bot$ & Return cached tool output at $e_{\mathrm{snap}}$; advance $e_{\mathrm{seen}}(p,g) \leftarrow \max(e_{\mathrm{seen}}(p,g), e_{\mathrm{snap}}(g))$. \\
+\texttt{BeginReadToolMiss}$(p, k)$ & $\sigma_{\mathrm{tc}}(E_k) = \mathrm{I} \lor \exists g \in \mathcal{R}(k): \mathrm{writer}(g) \neq \bot$ & Record pre-read epoch snapshot $e_{\mathrm{read}}(g) \leftarrow e_{\mathrm{curr}}(g)$ before reading workspace $\mathcal{W}[g]$. \\
+\texttt{FinishReadToolFill}$(p, k)$ & In-flight read snapshot $e_{\mathrm{read}}$ completed & \textbf{TC-CAS-Fill:} Install $\sigma_{\mathrm{tc}}(E_k) \leftarrow \mathrm{S}$ iff $\forall g \in \mathcal{R}(k): e_{\mathrm{read}}(g) = e_{\mathrm{curr}}(g) \land \mathrm{writer}(g) = \bot$; else bypass. \\
+\texttt{ReuseSharedKV}$(p, B_u)$ & $\sigma_{\mathrm{kv}}(B_u) = \mathrm{S} \land \mathrm{writer}(g) = \bot \land e_{\mathrm{cached}} \ge e_{\mathrm{seen}}$ & Adopt pooled block $B_u$ from disaggregated $\mathcal{KP}$ without prefill recomputation. \\
+\texttt{BeginWriteGranule}$(p, G_w)$ & $\forall g \in G_w: \mathrm{writer}(g) = \bot$, acquired in $\prec$-order & Grant exclusive \texttt{Modified-Pending (M)} lease $\mathrm{writer}(g) \leftarrow p$ in canonical granule order. \\
+\texttt{CommitWriteGranule}$(p, g)$ & $\mathrm{writer}(g) = p$ & \textbf{Write-Invalidate Fence:} Set $\sigma_{\mathrm{tc}} \leftarrow \mathrm{I}$ on tool sharers; set source KV blocks $\to \mathrm{I}$ and blocks with $\Taint > \tau_{\mathrm{kv}} \to \mathrm{T}$; then bump $e_{\mathrm{curr}}(g) \leftarrow e + 1$ and release $\mathrm{writer}(g) \leftarrow \bot$. \\
+\texttt{SurgicalReconcile}$(p)$ & $\exists B_u \in \mathrm{Prefix}(p): \sigma_{\mathrm{kv}}(B_u) \in \{\mathrm{I}, \mathrm{T}\}, \mathrm{writer} = \bot$ & Refresh $\mathrm{I}$ source blocks $B_s'$, recompute $\mathcal{D}(\tau_{\mathrm{kv}})$ in DAG order, apply $\widehat{R}_\Delta$ to clean $\mathrm{S}$ blocks, promote $\sigma_{\mathrm{kv}} \leftarrow \mathrm{S}$. \\
+\texttt{AttemptActionCommit}$(p, a_T)$ & Agent $p$ proposes external commit $a_T$ & \textbf{Compare-And-Validate (CAV):} Require $\mathrm{writer}(g) = \bot$ and $\forall B_u \in \mathrm{Prefix}(p): e_{\mathrm{cached}}(B_u,g) = e_{\mathrm{curr}}(g)$ whenever $g \in \mathcal{R}(B_u) \lor \Taint(B_u,g) > \tau_{\mathrm{act}}$; else abort \& reconcile. \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{theorem}[Distributed \MESIKV{} Coherence, Commit Safety, and Complexity]
+\label{thm:distributed_mesi_kv}
+Across $P$ concurrent agents executing the \MESIKV{} protocol (Table~\ref{tab:app_mesi_protocol}) with $\tau_{\mathrm{kv}} \le \tau_{\mathrm{act}}$, every reachable global state satisfies:
+\begin{enumerate}
+  \item \textbf{Invariant I1 (Zero Stale Semantic-Cache Hits \& Monotonic Visibility):} Any \texttt{ReadToolHit} after a committed mutation $g : e \to e + 1$ observes \texttt{Invalid} prior to commit release (returning zero hits from epochs $\le e$), and $e_{\mathrm{seen}}(p, g)$ is monotonically non-decreasing.
+  \item \textbf{Invariant I2 (Taint-Bounded Read-Your-Writes \& Commit Safety):} No agent commits an external action $a_T$ conditioned on any KV block $B_u$ with $e_{\mathrm{cached}}(B_u, g) < e_{\mathrm{curr}}(g)$ and $(g \in \mathcal{R}(B_u) \lor \Taint(B_u, g) > \tau_{\mathrm{act}})$.
+  \item \textbf{Invariant I3 (Deadlock-Freedom \& Amortized Complexity):} Canonical $\prec$-ordered lease acquisition is deadlock-free; invalidation executes in $O(|\operatorname{sharers}(g)|)$ directory operations; and surgical reconciliation FLOPs scale as $O\big((|\mathcal{S}(g)| + |\mathcal{D}(\tau_{\mathrm{kv}})|) / M\big)$ of full-prefix flush.
+\end{enumerate}
+\end{theorem}
+
+\begin{IEEEproof}
+\emph{Invariant I1:} We maintain inductively that for every $E_k \in \mathcal{TC}$, $(\sigma_{\mathrm{tc}}(E_k) = \mathrm{S} \land \forall g \in \mathcal{R}(k): \mathrm{writer}(g) = \bot) \implies e_{\mathrm{snap}}(E_k, g) = e_{\mathrm{curr}}(g)$. Initially $\mathcal{TC}$ holds no $\mathrm{S}$ entries. \texttt{FinishReadToolFill} installs $\sigma_{\mathrm{tc}} = \mathrm{S}$ only if \texttt{TC-CAS-Fill} confirms $e_{\mathrm{read}}(g) = e_{\mathrm{curr}}(g) \land \mathrm{writer}(g) = \bot$, preventing concurrent in-flight misses from installing stale payloads across an intervening write. \texttt{CommitWriteGranule} transitions all $k \in \mathrm{tool\_sharers}(g)$ to $\mathrm{I}$ \emph{before} advancing $e_{\mathrm{curr}}(g) \leftarrow e + 1$ and releasing $\mathrm{writer}(g) \leftarrow \bot$. Hence every \texttt{ReadToolHit} returns $e_{\mathrm{snap}}(g) = e_{\mathrm{curr}}(g)$, and monotonic guards $e \ge e_{\mathrm{seen}}(p, g)$ preserve monotonic visibility.
+
+\emph{Invariant I2:} \texttt{AttemptActionCommit}$(p, a_T)$ atomically evaluates \texttt{CAV} against directory state. If $\mathrm{writer}(g) \neq \bot$, or if $\exists (B_u, g)$ with $e_{\mathrm{cached}}(B_u, g) < e_{\mathrm{curr}}(g)$ and $(g \in \mathcal{R}(B_u) \lor \Taint(B_u, g) > \tau_{\mathrm{act}})$, the \texttt{CAV} guard evaluates to false, aborting $a_T$ and invoking \texttt{SurgicalReconcile}$(p)$ (which recomputes $\mathcal{S}(g) \cup \mathcal{D}(\tau_{\mathrm{kv}}) \supseteq \mathcal{S}(g) \cup \mathcal{D}(\tau_{\mathrm{act}})$ at $e_{\mathrm{curr}}(g)$, including $p$'s own prior writes).
+
+\emph{Invariant I3:} Acquiring multi-granule write leases strictly along strict total order $(\mathcal{G}, \prec)$ ensures every wait-for edge $p_i \to p_j$ maps to held/requested granules $g_i \prec g_j$, precluding cycles by irreflexivity of $\prec$. Inverse sharer sets in $\mathrm{Dir}[g]$ bound invalidation work to $O(|\mathrm{tool\_sharers}(g)| + |\mathrm{kv\_sharers}(g)|) = O(|\operatorname{sharers}(g)|)$. Finally, over $M$ uniform blocks of size $b$ ($N = Mb$), full suffix flush requires $\Theta(L d^2 M b + L d M^2 b^2)$ FLOPs, whereas recomputing $K_{\mathrm{rec}} = |\mathcal{S}(g) \cup \mathcal{D}(\tau_{\mathrm{kv}})|$ blocks requires $\Theta(L d^2 K_{\mathrm{rec}} b) + O(L d K_{\mathrm{rec}} M b^2)$ FLOPs—an $O(K_{\mathrm{rec}} / M)$ fraction of full flush—plus negligible $O(L H_{\mathrm{kv}} d_h (M - K_{\mathrm{rec}}) b)$ elementwise RoPE rotations.
+\end{IEEEproof}
