@@ -551,6 +551,14 @@ def max_row_l2_norm(mat: torch.Tensor) -> float:
     return float(torch.linalg.vector_norm(mat.to(torch.float64), ord=2, dim=-1).max().item())
 
 
+def compute_rope_chordal_factor(delta_len: int, inv_freq: torch.Tensor) -> float:
+    """Exact operator norm ||I - R(Delta, theta)||_2 = max_m 2 |sin(Delta * theta_m / 2)| in [0, 2]."""
+    if delta_len == 0:
+        return 0.0
+    half_angles = 0.5 * float(abs(delta_len)) * inv_freq.to(torch.float64)
+    return float((2.0 * torch.sin(half_angles).abs()).max().item())
+
+
 def compute_closed_form_c_l_and_eps(
     model: SyntheticTransformer,
     pre_trace: ForwardTrace,
@@ -560,17 +568,24 @@ def compute_closed_form_c_l_and_eps(
     len_bs_pre: int,
     len_bs_post: int,
     delta_len: int,
-) -> tuple[float, float, dict[str, Any]]:
-    """Compute exact closed-form C_L and eps_fp16(Delta) from Theorem 1."""
+    src_idx: int = 0,
+) -> tuple[float, float, float, dict[str, Any]]:
+    """Compute exact closed-form C_L, D_L (interior p2s RoPE drift gain), and eps_fp16(Delta) from Theorem 1."""
     group_size = model.num_heads // model.num_kv_heads
     sqrt_d = math.sqrt(model.d_model)
     sqrt_dh = math.sqrt(model.head_dim)
     sqrt_eps = math.sqrt(model.eps_rms)
     v_min = max(pre_trace.min_v_norm, 1e-12)
-    len_ratio = max(len_bs_post / max(len_bs_pre, 1), len_bs_pre / max(len_bs_post, 1))
+
+    iota_max = 0.0
+    for u_i in range(src_idx + 2, m_prefix_blocks):
+        for m_i in range(src_idx + 1, u_i):
+            iota_max = max(iota_max, float(pre_trace.influence_matrix[u_i, m_i].item()))
 
     c_tilde = 0.0
     c_surg = 0.0
+    d_tilde = 0.0
+    d_surg = 0.0
     eps_rope_acc = 0.0
     per_layer_consts: list[dict[str, float]] = []
 
@@ -597,6 +612,7 @@ def compute_closed_form_c_l_and_eps(
         kkv_sq_sum = 0.0
         mu_dir_sq_sum = 0.0
         mu_ind_sq_sum = 0.0
+        mu_p2s_sq_sum = 0.0
         rope_head_sq_sum = 0.0
 
         for h in range(model.num_heads):
@@ -625,8 +641,10 @@ def compute_closed_form_c_l_and_eps(
                 * l_rms_attn
                 * ((2.0 * beta_v * beta_q / sqrt_dh) * wk_2 + wv_2)
             )
+            mu_p2s = lam_osc * (d_max / v_min) * (2.0 * beta_v * beta_q * beta_k / sqrt_dh)
             mu_dir_sq_sum += mu_dir * mu_dir
             mu_ind_sq_sum += mu_ind * mu_ind
+            mu_p2s_sq_sum += mu_p2s * mu_p2s
 
             # FP16 RoPE shift rounding per head: ||Delta k||_2 <= sqrt(2) u_16 beta_k
             rope_h = (beta_v * beta_q / sqrt_dh) * (math.sqrt(2.0) * U_FP16 * beta_k)
@@ -636,12 +654,17 @@ def compute_closed_form_c_l_and_eps(
         l_attn_self = w_o_2 * l_rms_attn * (math.sqrt(kq_sq_sum) + math.sqrt(b_max * kkv_sq_sum))
         gamma_dir = w_o_2 * math.sqrt(mu_dir_sq_sum)
         gamma_ind = w_o_2 * math.sqrt(mu_ind_sq_sum)
+        gamma_p2s = w_o_2 * math.sqrt(mu_p2s_sq_sum)
 
-        # Layerwise recursion (note: at l_idx == 0, c_tilde == 0 and c_surg == 0 => c_surg_next == 0!)
+        # Layerwise recursion (note: at l_idx == 0, c_tilde == c_surg == d_tilde == d_surg == 0 => c_surg_next == d_surg_next == 0!)
         m_inter = max(0, m_prefix_blocks - 2)
         c_surg_next = alpha_mlp * ((1.0 + l_attn_self) * c_surg + l_attn_ctx * max(c_tilde, c_surg))
         c_tilde_next = alpha_mlp * (
             (1.0 + l_attn_self) * c_tilde + max(gamma_dir, m_inter * gamma_ind * c_tilde)
+        )
+        d_surg_next = alpha_mlp * ((1.0 + l_attn_self) * d_surg + l_attn_ctx * max(d_tilde, d_surg))
+        d_tilde_next = alpha_mlp * (
+            (1.0 + l_attn_self + m_inter * iota_max * gamma_ind) * d_tilde + gamma_p2s
         )
 
         # FP16 RoPE + arithmetic rounding propagation
@@ -651,6 +674,8 @@ def compute_closed_form_c_l_and_eps(
 
         c_surg = c_surg_next
         c_tilde = c_tilde_next
+        d_surg = d_surg_next
+        d_tilde = d_tilde_next
         per_layer_consts.append(
             {
                 "layer": l_idx + 1,
@@ -660,19 +685,22 @@ def compute_closed_form_c_l_and_eps(
                 "L_attn_ctx": round(l_attn_ctx, 4),
                 "C_tilde_l": round(c_tilde, 4),
                 "C_l": round(c_surg, 4),
+                "D_tilde_l": round(d_tilde, 4),
+                "D_l": round(d_surg, 4),
             }
         )
 
     gf_inf = float(model.gamma_final.to(torch.float64).abs().max().item())
     l_rms_final = (2.0 * gf_inf) / (oracle_trace.r_min_final + sqrt_eps)
     c_final = l_rms_final * c_surg
+    d_final = l_rms_final * d_surg
     eps_fp16_total = l_rms_final * eps_rope_acc + 2.0 * U_FP16 * gf_inf * math.sqrt(b_max * model.d_model)
 
-    return c_final, eps_fp16_total, {"L_rms_final": round(l_rms_final, 4), "layers": per_layer_consts}
+    return c_final, d_final, eps_fp16_total, {"L_rms_final": round(l_rms_final, 4), "layers": per_layer_consts}
 
 
-def verify_theorem_1_and_corollary(num_trajectories: int = 200, seed: int = 2026) -> dict[str, Any]:
-    """Run 200 randomized mutated trajectories across tau_kv grid in FP64 and FP16."""
+def verify_theorem_1_and_corollary(num_trajectories: int = 300, seed: int = 2026) -> dict[str, Any]:
+    """Run randomized mutated trajectories (root Delta!=0, interior Delta=0, interior Delta!=0) in FP64 and FP16."""
     model_64 = SyntheticTransformer.build(
         num_layers=2, d_model=16, num_heads=4, num_kv_heads=2, d_ff=32, vocab_size=48, dtype=torch.float64, seed=101
     )
@@ -710,19 +738,33 @@ def verify_theorem_1_and_corollary(num_trajectories: int = 200, seed: int = 2026
     gen = torch.Generator(device=DEVICE)
     gen.manual_seed(seed)
 
-    # Also verify exact C_1 = 0 property on an L=1 model!
+    # Verify exact C_1 = D_1 = 0 property on an L=1 model for BOTH root (s=0) AND interior (s=2, Delta=+3)!
     model_l1 = SyntheticTransformer.build(num_layers=1, d_model=16, dtype=torch.float64, seed=77)
-    b_pre_l1 = [torch.randn(4, 16, generator=gen, dtype=torch.float64) for _ in range(5)]
+    b_pre_l1 = [torch.randn(4, 16, generator=gen, dtype=torch.float64) for _ in range(6)]
     b_post_l1 = [torch.randn(7, 16, generator=gen, dtype=torch.float64)] + [b.clone() for b in b_pre_l1[1:]]
     tr_pre_l1 = run_blockwise_forward(model_l1, b_pre_l1)
     tr_ora_l1 = run_blockwise_forward(model_l1, b_post_l1, record_taint=False)
-    taint_l1 = compute_transitive_taint(tr_pre_l1.influence_matrix, 0, 4)
+    taint_l1 = compute_transitive_taint(tr_pre_l1.influence_matrix, 0, 5)
     h_surg_l1, _ = run_surgical_mesi_kv(model_l1, tr_pre_l1, b_post_l1, 0, 3, taint_l1, tau_kv=10.0)
     l1_zero_err = float(torch.linalg.matrix_norm(h_surg_l1 - tr_ora_l1.final_norm_blocks[-1], ord="fro").item())
-    assert l1_zero_err < 1e-13, f"Expected exact zero error at L=1, got {l1_zero_err}"
+    assert l1_zero_err < 1e-13, f"Expected exact zero error at L=1 (s=0), got {l1_zero_err}"
+
+    b_post_l1_int = [b.clone() for b in b_pre_l1[:2]] + [torch.randn(7, 16, generator=gen, dtype=torch.float64)] + [
+        b.clone() for b in b_pre_l1[3:]
+    ]
+    tr_ora_l1_int = run_blockwise_forward(model_l1, b_post_l1_int, record_taint=False)
+    taint_l1_int = compute_transitive_taint(tr_pre_l1.influence_matrix, 2, 5)
+    h_surg_l1_int, _ = run_surgical_mesi_kv(model_l1, tr_pre_l1, b_post_l1_int, 2, 3, taint_l1_int, tau_kv=10.0)
+    l1_int_zero_err = float(
+        torch.linalg.matrix_norm(h_surg_l1_int - tr_ora_l1_int.final_norm_blocks[-1], ord="fro").item()
+    )
+    assert l1_int_zero_err < 1e-13, f"Expected exact zero error at L=1 (interior s=2, Delta=+3), got {l1_int_zero_err}"
 
     fp64_bound_violations = 0
     fp16_bound_violations = 0
+    int_varlen_fp64_violations = 0
+    int_varlen_fp16_violations = 0
+    int_varlen_evaluations = 0
     cor11_fp64_violations = 0
     cor11_fp16_violations = 0
     cor11_fp64_certified_cases = 0
@@ -733,24 +775,33 @@ def verify_theorem_1_and_corollary(num_trajectories: int = 200, seed: int = 2026
     max_fp64_tightness_ratio = 0.0
     max_fp16_tightness_ratio = 0.0
     c_l_samples: list[float] = []
+    d_l_samples: list[float] = []
+    psi_l_int_samples: list[float] = []
     eps_fp16_samples: list[float] = []
     sample_layer_consts: dict[str, Any] = {}
 
     m_prefix = 6  # B_0 .. B_5 plus query B_T (index 6)
     for traj_idx in range(num_trajectories):
-        # Mix of:
-        #  - root variable-length mutations (src_idx = 0, Delta in {-2, -1, +1, +2, +3})
-        #  - interior same-length mutations (src_idx in {1, 2}, Delta = 0)
-        if traj_idx % 2 == 0:
+        # Balanced 3-regime sweep:
+        #  0. Root variable-length mutations (src_idx = 0, Delta in {-1, +1, +2})
+        #  1. Interior same-length mutations (src_idx in {1, 2}, Delta = 0)
+        #  2. Interior variable-length mutations (src_idx in {1, 2}, Delta in {-1, +1, +2})
+        regime_mod = traj_idx % 3
+        if regime_mod == 0:
             src_idx = 0
             len_pre = 2
             delta_len = [-1, 1, 2, -1, 1][traj_idx % 5]
             len_post = len_pre + delta_len
-        else:
-            src_idx = 1 + (traj_idx % 2)
+        elif regime_mod == 1:
+            src_idx = 1 + ((traj_idx // 3) % 2)
             len_pre = 2
             delta_len = 0
             len_post = 2
+        else:
+            src_idx = 1 + ((traj_idx // 3) % 2)
+            len_pre = 2
+            delta_len = [-1, 1, 2, -1, 1][traj_idx % 5]
+            len_post = len_pre + delta_len
 
         # Construct realistic structured embeddings with semantic topic separation:
         # Topic A (+1 across coords: source module + note-taking turn + query) vs
@@ -789,10 +840,23 @@ def verify_theorem_1_and_corollary(num_trajectories: int = 200, seed: int = 2026
         taint_16 = compute_transitive_taint(pre_16.influence_matrix, src_idx, m_prefix)
 
         b_max = max(b.shape[0] for b in blocks_post_64)
-        c_l, eps_16, layer_meta = compute_closed_form_c_l_and_eps(
-            model_64, pre_64, ora_64, m_prefix, b_max, len_pre, len_post, delta_len
+        c_l, d_l, eps_16, layer_meta = compute_closed_form_c_l_and_eps(
+            model_64, pre_64, ora_64, m_prefix, b_max, len_pre, len_post, delta_len, src_idx=src_idx
         )
+        omega_delta = compute_rope_chordal_factor(delta_len, model_64.inv_freq)
+        pi_s_64 = (
+            max(float(pre_64.influence_matrix[u_i, :src_idx].sum().item()) for u_i in range(src_idx + 1, m_prefix))
+            if src_idx > 0
+            else 0.0
+        )
+        pi_s_16 = (
+            max(float(pre_16.influence_matrix[u_i, :src_idx].sum().item()) for u_i in range(src_idx + 1, m_prefix))
+            if src_idx > 0
+            else 0.0
+        )
+
         c_l_samples.append(c_l)
+        d_l_samples.append(d_l)
         eps_fp16_samples.append(eps_16)
         if traj_idx == 0:
             sample_layer_consts = layer_meta
@@ -813,36 +877,49 @@ def verify_theorem_1_and_corollary(num_trajectories: int = 200, seed: int = 2026
         num_suffix_candidates = m_prefix - (src_idx + 1)
         for tau_kv in tau_grid:
             total_evaluations += 1
+            if regime_mod == 2:
+                int_varlen_evaluations += 1
 
             # --- FP64 Check ---
             h_hat_64, dirty_64 = run_surgical_mesi_kv(
                 model_64, pre_64, blocks_post_64, src_idx, delta_len, taint_64, tau_kv
             )
+            has_clean_64 = len(dirty_64) < num_suffix_candidates
+            psi_64 = (d_l * omega_delta * pi_s_64) if (src_idx > 0 and delta_len != 0 and has_clean_64) else 0.0
+            if regime_mod == 2 and has_clean_64:
+                psi_l_int_samples.append(psi_64)
+
             frob_err_64 = float(torch.linalg.matrix_norm(h_hat_64 - h_ora_64, ord="fro").item())
-            bound_64 = c_l * tau_kv
+            bound_64 = c_l * tau_kv + psi_64
             if frob_err_64 > bound_64 + 1e-12:
                 fp64_bound_violations += 1
+                if regime_mod == 2:
+                    int_varlen_fp64_violations += 1
             if bound_64 > 0:
                 max_fp64_tightness_ratio = max(max_fp64_tightness_ratio, frob_err_64 / bound_64)
 
             if margin_64 > 2.0 * w_lm_norm_64 * bound_64:
                 cor11_fp64_certified_cases += 1
-                if len(dirty_64) < num_suffix_candidates:
+                if has_clean_64:
                     cor11_fp64_partial_recompute_certified += 1
                 z_hat_64 = h_hat_64[-1] @ model_64.w_lm.t()
                 if int(z_hat_64.argmax().item()) != top1_ora_64:
                     cor11_fp64_violations += 1
 
             # --- FP16 Check ---
-            h_hat_16, _ = run_surgical_mesi_kv(
+            h_hat_16, dirty_16 = run_surgical_mesi_kv(
                 model_16, pre_16, blocks_post_16, src_idx, delta_len, taint_16, tau_kv
             )
+            has_clean_16 = len(dirty_16) < num_suffix_candidates
+            psi_16 = (d_l * omega_delta * pi_s_16) if (src_idx > 0 and delta_len != 0 and has_clean_16) else 0.0
             frob_err_16 = float(
                 torch.linalg.matrix_norm(h_hat_16.to(torch.float64) - h_ora_16.to(torch.float64), ord="fro").item()
             )
-            bound_16 = c_l * tau_kv + eps_16
+            bound_16 = c_l * tau_kv + psi_16 + eps_16
             if frob_err_16 > bound_16 + 1e-9:
                 fp16_bound_violations += 1
+                if regime_mod == 2:
+                    int_varlen_fp16_violations += 1
             if bound_16 > 0:
                 max_fp16_tightness_ratio = max(max_fp16_tightness_ratio, frob_err_16 / bound_16)
 
@@ -862,13 +939,19 @@ def verify_theorem_1_and_corollary(num_trajectories: int = 200, seed: int = 2026
         "num_trajectories": num_trajectories,
         "tau_grid": tau_grid,
         "total_trajectory_threshold_pairs": total_evaluations,
+        "interior_varlen_trajectory_threshold_pairs": int_varlen_evaluations,
         "layer_1_exact_zero_error_fp64": l1_zero_err,
+        "layer_1_interior_varlen_zero_error_fp64": l1_int_zero_err,
         "mean_closed_form_C_L": round(sum(c_l_samples) / len(c_l_samples), 4),
+        "mean_closed_form_D_L": round(sum(d_l_samples) / len(d_l_samples), 4),
+        "mean_interior_varlen_Psi_L": round(sum(psi_l_int_samples) / max(1, len(psi_l_int_samples)), 4),
         "min_closed_form_C_L": round(min(c_l_samples), 4),
         "max_closed_form_C_L": round(max(c_l_samples), 4),
         "mean_eps_fp16": round(sum(eps_fp16_samples) / len(eps_fp16_samples), 6),
         "fp64_bound_violations": fp64_bound_violations,
         "fp16_bound_violations": fp16_bound_violations,
+        "interior_varlen_fp64_violations": int_varlen_fp64_violations,
+        "interior_varlen_fp16_violations": int_varlen_fp16_violations,
         "max_fp64_empirical_to_bound_ratio": max_fp64_tightness_ratio,
         "max_fp16_empirical_to_bound_ratio": max_fp16_tightness_ratio,
         "corollary_1_1": {
@@ -1573,7 +1656,7 @@ def verify_theorem_2_protocol() -> dict[str, Any]:
 def run_all_verifications(output_path: Path | None = None) -> dict[str, Any]:
     t0 = time.perf_counter()
     prop1 = verify_proposition_1()
-    thm1 = verify_theorem_1_and_corollary(num_trajectories=200)
+    thm1 = verify_theorem_1_and_corollary(num_trajectories=300)
     lem1 = verify_lemma_1_monte_carlo(num_trials=10_000, delta_target=0.05)
     thm2 = verify_theorem_2_protocol()
     elapsed = time.perf_counter() - t0

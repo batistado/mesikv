@@ -50,31 +50,27 @@ def compute_calibrated_influence_matrix(
     num_layers, num_heads = int(num_acc.shape[0]), int(num_acc.shape[1])
     lh_total = num_layers * num_heads
 
-    # Compute raw per-(layer, head) ratios R[l, h, u, s]
-    R = torch.zeros((num_layers, num_heads, num_blocks, num_blocks), dtype=torch.float32)
-    for u in range(1, num_blocks):
-        den = den_acc[:, :, u] + eps
-        for s in range(0, u):
-            R[:, :, u, s] = num_acc[:, :, u, s] / den
+    # Compute raw per-(layer, head) ratios R[l, h, u, s] for 0 <= s < u < num_blocks
+    na = num_acc[:, :, :num_blocks, :num_blocks].to(torch.float32)
+    da = den_acc[:, :, :num_blocks].to(torch.float32).unsqueeze(-1) + eps
+    R = torch.tril(na / da, diagonal=-1)
 
-    I_mat = torch.zeros((num_blocks, num_blocks), dtype=torch.float32)
     if calibration == "raw_max":
-        for u in range(1, num_blocks):
-            for s in range(0, u):
-                I_mat[u, s] = R[:, :, u, s].max()
-        return I_mat
+        return R.amax(dim=(0, 1))
 
     if calibration != "order_stat":
         raise ValueError(f"Unsupported calibration mode: {calibration!r}")
 
+    I_mat = torch.zeros((num_blocks, num_blocks), dtype=torch.float32)
+
     # 1. Per-(l, h, d) lag-median recency floor across non-system block transitions (s >= 1)
-    lag_bg: dict[int, torch.Tensor] = {}
+    lag_bg_mat = torch.zeros((num_layers, num_heads, num_blocks), dtype=torch.float32)
+    has_lag_bg = torch.zeros((num_blocks,), dtype=torch.bool)
     for d in range(1, num_blocks):
-        # Pairs (u', u' - d) with u' - d >= 1
-        u_list = [u_p for u_p in range(d + 1, num_blocks)]
-        if len(u_list) >= 4:
-            stacked = torch.stack([R[:, :, u_p, u_p - d] for u_p in u_list], dim=-1)  # [L, H, K]
-            lag_bg[d] = stacked.median(dim=-1).values
+        if num_blocks - (d + 1) >= 4:
+            u_idx = torch.arange(d + 1, num_blocks, dtype=torch.long)
+            lag_bg_mat[:, :, d] = R[:, :, u_idx, u_idx - d].median(dim=-1).values
+            has_lag_bg[d] = True
 
     # 2. Sub-Gaussian extreme-value width/depth normalization factor
     if lh_total > ref_num_heads and ref_num_heads > 1:
@@ -82,26 +78,29 @@ def compute_calibrated_influence_matrix(
     else:
         ev_scale = 1.0
 
-    # 3. Row-median + lag-median background subtraction and order-statistic pooling
+    # 3. Vectorized row-median + lag-median background subtraction and order-statistic pooling
+    use_q = lh_total >= 32 and 0.0 < quantile < 1.0
     for u in range(1, num_blocks):
-        # Prior non-system blocks s' in {1, ..., u - 1}
         if u - 1 >= 3:
             row_bg = R[:, :, u, 1:u].median(dim=-1).values  # [L, H]
         else:
             row_bg = torch.zeros((num_layers, num_heads), dtype=torch.float32)
 
-        for s in range(0, u):
-            d = u - s
-            if s >= 1 and d in lag_bg:
-                bg = torch.maximum(row_bg, lag_bg[d])
-            else:
-                bg = row_bg
-            excess = (R[:, :, u, s] - bg).clamp(min=0.0).reshape(-1)
-            if lh_total >= 32 and 0.0 < quantile < 1.0:
-                val = float(torch.quantile(excess, quantile).item()) * ev_scale
-            else:
-                val = float(excess.max().item()) * ev_scale
-            I_mat[u, s] = val
+        if u == 1:
+            bg_all = row_bg.unsqueeze(-1)  # [L, H, 1]
+        else:
+            d_vec = u - torch.arange(1, u, dtype=torch.long)
+            row_exp = row_bg.unsqueeze(-1).expand(num_layers, num_heads, u - 1)
+            lag_sub = lag_bg_mat[:, :, d_vec]
+            mask = has_lag_bg[d_vec].view(1, 1, u - 1)
+            bg_rest = torch.where(mask, torch.maximum(row_exp, lag_sub), row_exp)
+            bg_all = torch.cat([row_bg.unsqueeze(-1), bg_rest], dim=-1)  # [L, H, u]
+
+        excess = (R[:, :, u, :u] - bg_all).clamp(min=0.0).reshape(lh_total, u)
+        if use_q:
+            I_mat[u, :u] = torch.quantile(excess, quantile, dim=0) * ev_scale
+        else:
+            I_mat[u, :u] = excess.amax(dim=0) * ev_scale
 
     return I_mat
 
@@ -197,7 +196,7 @@ class OnlineAttentionTaintTracker:
         self.eps = eps
 
         self.num_acc = torch.zeros(
-            (self.num_layers, self.num_heads, max_blocks, max_blocks),
+            (self.num_layers, self.num_heads, max_blocks, max_blocks + 1),
             dtype=torch.float32,
         )
         self.den_acc = torch.zeros(
@@ -205,6 +204,9 @@ class OnlineAttentionTaintTracker:
             dtype=torch.float32,
         )
         self.completed_src_spans: list[tuple[int, int]] = []
+        self._tok_bucket_cpu = torch.full((32768,), max_blocks, dtype=torch.long)
+        self._tok_bucket_dev: torch.Tensor | None = None
+        self._bucket_dirty: bool = True
 
         self.active_block_idx: int | None = None
         self.active_qry_rel_slice: tuple[int, int] | None = None
@@ -231,7 +233,17 @@ class OnlineAttentionTaintTracker:
         self.active_qry_rel_slice = qry_rel_slice
 
     def register_completed_block(self, src_span: tuple[int, int]) -> None:
+        s_idx = len(self.completed_src_spans)
         self.completed_src_spans.append(src_span)
+        s_start, s_end = src_span
+        if s_end > self._tok_bucket_cpu.shape[0]:
+            new_cap = max(s_end * 2, 65536)
+            grown = torch.full((new_cap,), self.max_blocks, dtype=torch.long)
+            grown[: self._tok_bucket_cpu.shape[0]] = self._tok_bucket_cpu
+            self._tok_bucket_cpu = grown
+        if s_idx < self.max_blocks and s_end > s_start:
+            self._tok_bucket_cpu[s_start:s_end] = s_idx
+            self._bucket_dirty = True
         self.active_block_idx = None
         self.active_qry_rel_slice = None
 
@@ -243,8 +255,8 @@ class OnlineAttentionTaintTracker:
         ref_num_heads: int = 576,
     ) -> torch.Tensor:
         return compute_calibrated_influence_matrix(
-            num_acc=self.num_acc,
-            den_acc=self.den_acc,
+            num_acc=self.num_acc[:, :, :, : self.max_blocks].detach().cpu(),
+            den_acc=self.den_acc.detach().cpu(),
             num_blocks=num_blocks,
             calibration=calibration,
             quantile=quantile,
@@ -280,12 +292,6 @@ class OnlineAttentionTaintTracker:
                 else (0, q_len)
             )
 
-            input_shape = hidden_states.shape[:-1]
-            hidden_shape = (*input_shape, -1, attn_mod.head_dim)
-            q = attn_mod.q_proj(hidden_states).view(hidden_shape).transpose(1, 2)
-            cos, sin = position_embeddings
-            q_rot, _ = apply_rotary_pos_emb(q, q[:, :1], cos, sin)
-
             attn_out_proj, attn_weights = orig_fn(
                 hidden_states,
                 position_embeddings=position_embeddings,
@@ -297,40 +303,55 @@ class OnlineAttentionTaintTracker:
             if rel_e <= rel_s:
                 return attn_out_proj, attn_weights
 
+            h_sub = hidden_states[:, rel_s:rel_e, :]
+            sub_shape = (*h_sub.shape[:-1], -1, attn_mod.head_dim)
+            q = attn_mod.q_proj(h_sub).view(sub_shape).transpose(1, 2)
+            cos, sin = position_embeddings
+            q_rot, _ = apply_rotary_pos_emb(q, q[:, :1], cos[:, rel_s:rel_e, :], sin[:, rel_s:rel_e, :])
+
             k_full = past_key_values.layers[layer_idx].keys  # [1, H_kv, cur_len, D]
             v_full = past_key_values.layers[layer_idx].values
             cur_len = int(k_full.shape[-2])
             step_start_abs = cur_len - q_len
+            dev = q_rot.device
+
+            if tracker.num_acc.device != dev:
+                tracker.num_acc = tracker.num_acc.to(dev)
+                tracker.den_acc = tracker.den_acc.to(dev)
+            if tracker._tok_bucket_dev is None or tracker._tok_bucket_dev.device != dev or tracker._bucket_dirty or tracker._tok_bucket_dev.shape[0] < cur_len:
+                if cur_len > tracker._tok_bucket_cpu.shape[0]:
+                    grown = torch.full((cur_len * 2,), tracker.max_blocks, dtype=torch.long)
+                    grown[: tracker._tok_bucket_cpu.shape[0]] = tracker._tok_bucket_cpu
+                    tracker._tok_bucket_cpu = grown
+                tracker._tok_bucket_dev = tracker._tok_bucket_cpu.to(dev)
+                tracker._bucket_dirty = False
 
             # Pre-scale query in FP32 to prevent Layer-0 q_proj bias FP16 overflow
-            q_sub = q_rot[:, :, rel_s:rel_e, :].to(torch.float32) * float(attn_mod.scaling)
+            q_sub = q_rot.to(torch.float32) * float(attn_mod.scaling)
             k_rep = repeat_kv(k_full, tracker.num_kv_groups).to(torch.float32)
             v_rep = repeat_kv(v_full, tracker.num_kv_groups).to(torch.float32)
 
             scores = torch.matmul(q_sub, k_rep.transpose(-1, -2))
-            if q_len > 1:
+            if (rel_e - rel_s) > 1 or step_start_abs + rel_e < cur_len:
                 j_abs = torch.arange(
                     step_start_abs + rel_s,
                     step_start_abs + rel_e,
-                    device=scores.device,
+                    device=dev,
                 ).view(-1, 1)
-                i_abs = torch.arange(0, cur_len, device=scores.device).view(1, -1)
+                i_abs = torch.arange(0, cur_len, device=dev).view(1, -1)
                 scores = scores.masked_fill(i_abs > j_abs, float("-inf"))
             probs = F.softmax(scores, dim=-1, dtype=torch.float32)
 
             o_sub = torch.matmul(probs, v_rep)
-            den_step = torch.linalg.vector_norm(o_sub, ord=2, dim=-1).sum(dim=-1).squeeze(0).cpu()
+            den_step = torch.linalg.vector_norm(o_sub, ord=2, dim=-1).sum(dim=-1).squeeze(0)
             tracker.den_acc[layer_idx, :, u] += den_step
 
             a_sum = probs.squeeze(0).sum(dim=1)  # [H, cur_len]
             v_norms = torch.linalg.vector_norm(v_rep.squeeze(0), ord=2, dim=-1)  # [H, cur_len]
             weighted = a_sum * v_norms
 
-            for s, (s_start, s_end) in enumerate(tracker.completed_src_spans):
-                if s >= u or s_end <= s_start:
-                    continue
-                num_step = weighted[:, s_start:s_end].sum(dim=-1).cpu()
-                tracker.num_acc[layer_idx, :, u, s] += num_step
+            idx = tracker._tok_bucket_dev[:cur_len].unsqueeze(0).expand(weighted.shape[0], -1)
+            tracker.num_acc[layer_idx, :, u, :].scatter_add_(1, idx, weighted)
 
             return attn_out_proj, attn_weights
 

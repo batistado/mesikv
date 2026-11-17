@@ -190,50 +190,95 @@ def generate_fig1_architecture() -> None:
 
 
 def generate_fig2_block_taint_profile(runs: Dict[str, Dict[str, Any]]) -> None:
-    """Figure 2: Turn-by-Turn Transitive Taint Profile (1-Hop & 2-Hop vs Distractors)."""
+    """Figure 2: Turn-by-Turn Transitive Taint Profile (1-Hop PY05 & 2-Hop CF07 vs Distractors)."""
     ref = runs.get("7B") or runs.get("3B")
     if ref is None:
         return
 
     hop1_scen = next(
-        (s for s in ref["scenarios"] if s["hop_depth"] == 1 and s["regime"] == "explicit_cot"),
-        ref["scenarios"][0],
+        (s for s in ref["scenarios"] if s["scenario_id"].startswith("PY05")),
+        next((s for s in ref["scenarios"] if s["hop_depth"] == 1 and s["regime"] == "explicit_cot"), ref["scenarios"][0]),
     )
     hop2_scen = next(
-        (s for s in ref["scenarios"] if s["hop_depth"] == 2 and s["regime"] == "explicit_cot"),
-        ref["scenarios"][-1],
+        (s for s in ref["scenarios"] if s["scenario_id"].startswith("CF07")),
+        next((s for s in ref["scenarios"] if s["hop_depth"] == 2 and s["regime"] == "explicit_cot"), ref["scenarios"][-1]),
     )
 
-    fig, axes = plt.subplots(1, 2, figsize=(7.15, 2.5), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(7.15, 2.52), sharey=True)
 
-    for ax, scen, title in [
-        (axes[0], hop1_scen, f"(a) 1-Hop ({hop1_scen['scenario_id']}, {hop1_scen['domain']})"),
-        (axes[1], hop2_scen, f"(b) 2-Hop Chain ({hop2_scen['scenario_id']}, {hop2_scen['domain']})"),
-    ]:
+    for ax_idx, (ax, scen, title) in enumerate([
+        (axes[0], hop1_scen, f"(a) 1-Hop ({hop1_scen['scenario_id'].split('_')[0]}, {hop1_scen['domain']})"),
+        (axes[1], hop2_scen, f"(b) 2-Hop Chain ({hop2_scen['scenario_id'].split('_')[0]}, {hop2_scen['domain']})"),
+    ]):
         bt = [b for b in scen["block_telemetry"] if int(b["block_idx"]) >= 3]
         idxs = np.arange(len(bt))
         labels = [f"B{b['block_idx']}" for b in bt]
         os_trans = [float(b["order_stat_transitive_taint"]) for b in bt]
         os_1hop = [float(b["order_stat_1hop_taint"]) for b in bt]
         raw_max = [float(b["raw_max_transitive_taint"]) for b in bt]
-        roles = [str(b["role_type"]) for b in bt]
 
-        bar_colors = [
-            COLORS["vermilion"] if ("note" in r or "bridge" in r or v > 0.12) else COLORS["sky"]
-            for r, v in zip(roles, os_trans)
-        ]
-        ax.bar(idxs - 0.18, os_trans, width=0.34, color=bar_colors, edgecolor=COLORS["navy"], linewidth=0.6, label="MESI-KV (Order-Stat Transitive)")
-        ax.bar(idxs + 0.18, os_1hop, width=0.34, color=COLORS["orange"], alpha=0.72, edgecolor=COLORS["slate"], linewidth=0.5, label="1-Hop Direct Only")
-        ax.plot(idxs, raw_max, marker="o", markersize=3.0, lw=1.1, ls=":", color=COLORS["purple"], label="Uncalibrated Raw Max")
+        # Strictly color bars by exact threshold exceedance (v > 0.12) so visual color matches selection 1:1
+        bar_colors = [COLORS["vermilion"] if v > 0.12 else COLORS["sky"] for v in os_trans]
+        bars = ax.bar(
+            idxs - 0.18,
+            os_trans,
+            width=0.34,
+            color=bar_colors,
+            edgecolor=COLORS["navy"],
+            linewidth=0.6,
+        )
+        for b_rect, v in zip(bars, os_trans):
+            if v > 0.12:
+                ax.text(
+                    b_rect.get_x() + b_rect.get_width() / 2 - 0.04,
+                    v + 0.012,
+                    f"{v:.3f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=6.2,
+                    fontweight="bold",
+                    color=COLORS["vermilion"],
+                )
+
+        ax.bar(
+            idxs + 0.18,
+            os_1hop,
+            width=0.34,
+            color=COLORS["orange"],
+            alpha=0.72,
+            edgecolor=COLORS["slate"],
+            linewidth=0.5,
+            label="1-Hop Direct Only",
+        )
+        ax.plot(
+            idxs,
+            raw_max,
+            marker="o",
+            markersize=3.0,
+            lw=1.1,
+            ls=":",
+            color=COLORS["purple"],
+            label="Uncalibrated Raw Max",
+        )
         ax.axhline(0.12, color=COLORS["green"], lw=1.2, ls="--", label=r"Threshold $\tau_{\mathrm{kv}}^* = 0.12$")
 
+        if ax_idx == 1:
+            from matplotlib.patches import Patch
+
+            handles, lbls = ax.get_legend_handles_labels()
+            extra = [
+                Patch(facecolor=COLORS["vermilion"], edgecolor=COLORS["navy"], lw=0.6, label=r"MESI-KV Tainted ($>0.12$)"),
+                Patch(facecolor=COLORS["sky"], edgecolor=COLORS["navy"], lw=0.6, label=r"MESI-KV Clean ($\leq 0.12$)"),
+            ]
+            ax.legend(handles=extra + handles, loc="upper right", frameon=True, facecolor="white", framealpha=0.93, fontsize=6.4)
+
+        ax.set_ylim(0, 0.65)
         ax.set_xticks(idxs)
         ax.set_xticklabels(labels, rotation=35, ha="right")
         ax.set_title(title)
         ax.set_xlabel("Downstream Trajectory KV Block")
 
     axes[0].set_ylabel("Block Taint Score")
-    axes[1].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92)
     fig.tight_layout()
     _save(fig, "fig2_block_taint_profile")
 
@@ -288,15 +333,23 @@ def generate_fig3_accuracy_and_ablations(runs: Dict[str, Dict[str, Any]]) -> Non
 
 
 def generate_fig4_pareto_and_theorem1(runs: Dict[str, Dict[str, Any]]) -> None:
-    """Figure 4: Tau_kv Pareto Frontier & Empirical Theorem 1 Perturbation Monotonicity."""
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.15, 2.55))
+    """Figure 4: Tau_kv Pareto Frontier, Theorem 1 Monotonicity & 1.7K->16.5K Wall-Clock Speedup."""
+    lc_path = ROOT / "coherencebench" / "results" / "long_context_and_latency.json"
+    lc_data = json.loads(lc_path.read_text(encoding="utf-8")) if lc_path.exists() else None
+
+    if lc_data is not None and lc_data.get("models"):
+        fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(7.15, 2.38))
+    else:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.15, 2.50))
+        ax3 = None
+
     model_styles = [
-        ("3B", "Qwen2.5-3B", COLORS["blue"], "o"),
-        ("7B", "Qwen2.5-7B", COLORS["green"], "s"),
-        ("14B", "Qwen2.5-Coder-14B", COLORS["purple"], "^"),
+        ("3B", "Qwen/Qwen2.5-3B-Instruct", "Qwen2.5-3B", COLORS["blue"], "o"),
+        ("7B", "Qwen/Qwen2.5-7B-Instruct", "Qwen2.5-7B", COLORS["green"], "s"),
+        ("14B", "Qwen/Qwen2.5-Coder-14B-Instruct", "Coder-14B", COLORS["purple"], "^"),
     ]
 
-    for key, label, col, mk in model_styles:
+    for key, full_id, label, col, mk in model_styles:
         if key not in runs:
             continue
         pareto_os = runs[key]["tau_kv_pareto_order_stat"]
@@ -305,29 +358,50 @@ def generate_fig4_pareto_and_theorem1(runs: Dict[str, Dict[str, Any]]) -> None:
         taus = [float(p["tau_kv"]) for p in pareto_os]
         frob = [float(p["mean_hidden_frob_error"]) for p in pareto_os]
 
-        ax1.plot(saved_os, agree_os, marker=mk, markersize=4.2, lw=1.5, color=col, label=f"{label} (Order-Stat)")
+        ax1.plot(saved_os, agree_os, marker=mk, markersize=3.8, lw=1.4, color=col, label=f"{label} (OS)")
         pareto_raw = runs[key].get("tau_kv_pareto_raw_max", [])
         if pareto_raw and key == "7B":
             ax1.plot(
                 [float(p["pct_downstream_kv_tokens_saved"]) for p in pareto_raw],
                 [float(p["oracle_agreement_pct"]) for p in pareto_raw],
-                marker="x", markersize=4.0, lw=1.1, ls="--", color=COLORS["vermilion"], label=f"{label} (Raw Max)",
+                marker="x",
+                markersize=3.8,
+                lw=1.0,
+                ls="--",
+                color=COLORS["vermilion"],
+                label="7B (RawMax)",
             )
 
-        ax2.plot(taus, frob, marker=mk, markersize=4.2, lw=1.5, color=col, label=label)
+        ax2.plot(taus, frob, marker=mk, markersize=3.8, lw=1.4, color=col, label=label)
 
-    ax1.set_xlabel("Downstream KV Tokens Saved (%)")
+        if ax3 is not None and full_id in lc_data["models"]:
+            mh = lc_data["models"][full_id]
+            h_keys = [hk for hk in ("1.7k_15turns", "8k_64turns", "16k_124turns") if hk in mh]
+            x_h = np.arange(len(h_keys))
+            w_sp = [float(mh[hk]["summary"]["methods"]["MESI-KV"]["wallclock_speedup_vs_concord"]) for hk in h_keys]
+            ax3.plot(x_h, w_sp, marker=mk, markersize=4.4, lw=1.5, color=col, label=label)
+
+    ax1.set_xlabel("Downstream KV Saved (%)")
     ax1.set_ylabel("Oracle Agreement (%)")
     ax1.set_xlim(-2, 103)
     ax1.set_ylim(0, 106)
-    ax1.set_title(r"(a) $\tau_{\mathrm{kv}}$ Accuracy-Compute Pareto Frontier")
-    ax1.legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.92)
+    ax1.set_title(r"(a) $\tau_{\mathrm{kv}}$ Pareto Frontier")
+    ax1.legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.92, fontsize=6.2)
 
-    ax2.axvline(0.12, color=COLORS["slate"], lw=1.0, ls="--", label=r"Operating $\tau_{\mathrm{kv}}^* = 0.12$")
-    ax2.set_xlabel(r"Taint Threshold $\tau_{\mathrm{kv}}$")
-    ax2.set_ylabel(r"Hidden Perturbation $\|\hat{H}_T - H_T^{\mathrm{ora}}\|_F$")
-    ax2.set_title("(b) Theorem 1 Monotonic Error Scaling")
-    ax2.legend(loc="upper left", frameon=True, facecolor="white", framealpha=0.92)
+    ax2.axvline(0.12, color=COLORS["slate"], lw=1.0, ls="--", label=r"$\tau_{\mathrm{kv}}^* = 0.12$")
+    ax2.set_xlabel(r"Threshold $\tau_{\mathrm{kv}}$")
+    ax2.set_ylabel(r"Perturbation $\|\hat{H}_T - H_T^{\mathrm{ora}}\|_F$")
+    ax2.set_title("(b) Theorem 1 Scaling")
+    ax2.legend(loc="upper left", frameon=True, facecolor="white", framealpha=0.92, fontsize=6.2)
+
+    if ax3 is not None:
+        ax3.axhline(1.0, color=COLORS["slate"], lw=0.9, ls=":", label="Concord (1.0x)")
+        ax3.set_xticks([0, 1, 2])
+        ax3.set_xticklabels(["1.7K\n(15t)", "8.5K\n(64t)", "16.5K\n(124t)"])
+        ax3.set_xlabel("Agent Context Horizon")
+        ax3.set_ylabel("Wall-Clock Speedup (x)")
+        ax3.set_title("(c) Horizon Wall Speedup")
+        ax3.legend(loc="upper left", frameon=True, facecolor="white", framealpha=0.92, fontsize=6.2)
 
     fig.tight_layout()
     _save(fig, "fig4_tau_pareto_and_theorem1")

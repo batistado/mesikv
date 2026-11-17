@@ -2,7 +2,7 @@
   "project": "MESI-KV",
   "step": "Step 2: Formal Mathematical Proofs & Protocol Model Checking",
   "device": "cpu",
-  "elapsed_sec": 7.438,
+  "elapsed_sec": 10.318,
   "all_checks_passed": true,
   "proposition_1_rope_homomorphism": {
     "head_dim": 128,
@@ -18,7 +18,7 @@
     "binade_4_to_8_fp16_ulp": 0.00390625
   },
   "theorem_1_perturbation_and_corollary_1_1": {
-    "num_trajectories": 200,
+    "num_trajectories": 300,
     "tau_grid": [
       0.02,
       0.04,
@@ -27,44 +27,54 @@
       0.2,
       0.35
     ],
-    "total_trajectory_threshold_pairs": 1200,
+    "total_trajectory_threshold_pairs": 1800,
+    "interior_varlen_trajectory_threshold_pairs": 600,
     "layer_1_exact_zero_error_fp64": 0.0,
-    "mean_closed_form_C_L": 16.1491,
-    "min_closed_form_C_L": 7.218,
-    "max_closed_form_C_L": 49.7616,
-    "mean_eps_fp16": 0.201553,
+    "layer_1_interior_varlen_zero_error_fp64": 0.0,
+    "mean_closed_form_C_L": 17.358,
+    "mean_closed_form_D_L": 112.4948,
+    "mean_interior_varlen_Psi_L": 317.7781,
+    "min_closed_form_C_L": 8.0906,
+    "max_closed_form_C_L": 54.6607,
+    "mean_eps_fp16": 0.201374,
     "fp64_bound_violations": 0,
     "fp16_bound_violations": 0,
-    "max_fp64_empirical_to_bound_ratio": 2.556031837504287e-07,
-    "max_fp16_empirical_to_bound_ratio": 0.001023436140739869,
+    "interior_varlen_fp64_violations": 0,
+    "interior_varlen_fp16_violations": 0,
+    "max_fp64_empirical_to_bound_ratio": 2.854248963962651e-07,
+    "max_fp16_empirical_to_bound_ratio": 0.000505379173424244,
     "corollary_1_1": {
       "w_lm_spectral_norm": 3.8493,
-      "fp64_certified_cases": 524,
-      "fp64_partial_recompute_certified_cases": 338,
+      "fp64_certified_cases": 572,
+      "fp64_partial_recompute_certified_cases": 291,
       "fp64_greedy_token_mismatch_violations": 0,
-      "fp16_certified_cases": 460,
+      "fp16_certified_cases": 505,
       "fp16_greedy_token_mismatch_violations": 0
     },
     "sample_trajectory_layer_constants": {
-      "L_rms_final": 1.5351,
+      "L_rms_final": 1.5723,
       "layers": [
         {
           "layer": 1,
-          "L_rms_attn": 1.5601,
+          "L_rms_attn": 1.5987,
           "L_SwiGLU": 0.0064,
-          "L_attn_self": 0.1198,
-          "L_attn_ctx": 0.1049,
-          "C_tilde_l": 62.6223,
-          "C_l": 0.0
+          "L_attn_self": 0.1228,
+          "L_attn_ctx": 0.1075,
+          "C_tilde_l": 62.6349,
+          "C_l": 0.0,
+          "D_tilde_l": 808.5608,
+          "D_l": 0.0
         },
         {
           "layer": 2,
-          "L_rms_attn": 1.5499,
+          "L_rms_attn": 1.5879,
           "L_SwiGLU": 0.0058,
-          "L_attn_self": 0.1183,
-          "L_attn_ctx": 0.1037,
-          "C_tilde_l": 102788.5818,
-          "C_l": 6.5515
+          "L_attn_self": 0.1212,
+          "L_attn_ctx": 0.1062,
+          "C_tilde_l": 105347.4669,
+          "C_l": 6.715,
+          "D_tilde_l": 2145045.8165,
+          "D_l": 86.684
         }
       ]
     }

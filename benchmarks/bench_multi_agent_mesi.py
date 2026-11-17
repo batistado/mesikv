@@ -169,7 +169,13 @@ def build_op_schedule(num_ops: int, seed: int) -> list[dict[str, Any]]:
     return ops
 
 
-def run_trial(mode: str, num_agents: int, num_ops: int = 500, seed: int = 2026) -> dict[str, Any]:
+def run_trial(
+    mode: str,
+    num_agents: int,
+    num_ops: int = 500,
+    seed: int = 2026,
+    tau_act: float = 0.12,
+) -> dict[str, Any]:
     """Execute a real multi-threaded trial on temp-dir AST files + WAL SQLite database."""
     assert mode in {"No-Coherence", "Coarse-File-Table", "MESI-KV"}
     ops = build_op_schedule(num_ops=num_ops, seed=seed + num_agents * 17)
@@ -474,7 +480,7 @@ def run_trial(mode: str, num_agents: int, num_ops: int = 500, seed: int = 2026) 
                         version_snapshot=snap,
                         block_ids=[9],
                         taint_by_granule=taint_map,
-                        tau_act=0.12,
+                        tau_act=tau_act,
                     )
                     commit_allowed = verdict.allowed
 
@@ -613,6 +619,26 @@ def main() -> None:
             ),
         }
 
+    # Action-commit threshold (tau_act) sensitivity sweep at P=8
+    tau_act_grid = [0.005, 0.015, 0.08, 0.12, 0.20, 0.40]
+    tau_act_sensitivity: list[dict[str, Any]] = []
+    print("\n--- Action-Commit Threshold (tau_act) Sensitivity Sweep (P=8, tau_kv=0.12) ---")
+    for t_act in tau_act_grid:
+        t_res = run_trial(mode="MESI-KV", num_agents=8, num_ops=args.ops_per_level, tau_act=t_act)
+        row = {
+            "tau_act": t_act,
+            "satisfies_theorem2_tau_kv_le_tau_act": bool(0.12 <= t_act),
+            "silent_tainted_action_commit_rate_pct": t_res["silent_tainted_action_commit_rate_pct"],
+            "false_blocked_clean_commit_rate_pct": t_res["false_blocked_clean_commit_rate_pct"],
+            "commit_validate_p99_us": t_res["directory_latency_us"]["commit_validate_p99_us"],
+        }
+        tau_act_sensitivity.append(row)
+        print(
+            f"  tau_act={t_act:5.3f} | PoisonedCommit={row['silent_tainted_action_commit_rate_pct']:6.2f}% | "
+            f"FalseCleanAbort={row['false_blocked_clean_commit_rate_pct']:6.2f}% | "
+            f"CAV p99={row['commit_validate_p99_us']:.2f}us"
+        )
+
     wire_overhead = {
         "Qwen2.5-3B-Instruct (L=36, H_kv=2, D=128)": MESIKVBlockHeader.memory_overhead_report(128, 36, 2, 128, 2),
         "Qwen2.5-7B-Instruct (L=28, H_kv=4, D=128)": MESIKVBlockHeader.memory_overhead_report(128, 28, 4, 128, 2),
@@ -625,6 +651,7 @@ def main() -> None:
         "operations_per_level": args.ops_per_level,
         "wire_header_memory_overhead": wire_overhead,
         "aggregate_by_mode": aggregate_by_mode,
+        "tau_act_sensitivity_p8": tau_act_sensitivity,
         "results_by_concurrency": results_by_p,
     }
     args.output.write_text(json.dumps(payload, indent=2))

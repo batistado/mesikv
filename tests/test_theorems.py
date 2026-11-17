@@ -32,10 +32,13 @@ class TestMESIKVTheorems(unittest.TestCase):
         self.assertEqual(res["binade_4_to_8_fp16_ulp"], 0.00390625)
 
     def test_02_theorem_1_and_corollary_1_1_fast_trajectories(self) -> None:
-        res = vt.verify_theorem_1_and_corollary(num_trajectories=20, seed=2026)
+        res = vt.verify_theorem_1_and_corollary(num_trajectories=30, seed=2026)
         self.assertLess(res["layer_1_exact_zero_error_fp64"], 1e-13)
+        self.assertLess(res["layer_1_interior_varlen_zero_error_fp64"], 1e-13)
         self.assertEqual(res["fp64_bound_violations"], 0)
         self.assertEqual(res["fp16_bound_violations"], 0)
+        self.assertEqual(res["interior_varlen_fp64_violations"], 0)
+        self.assertEqual(res["interior_varlen_fp16_violations"], 0)
         self.assertEqual(res["corollary_1_1"]["fp64_greedy_token_mismatch_violations"], 0)
         self.assertEqual(res["corollary_1_1"]["fp16_greedy_token_mismatch_violations"], 0)
         self.assertGreater(res["corollary_1_1"]["fp64_partial_recompute_certified_cases"], 0)
@@ -91,9 +94,11 @@ class TestMESIKVTheorems(unittest.TestCase):
         self.assertTrue(RESULTS_JSON.exists(), f"Missing {RESULTS_JSON}")
         payload = json.loads(RESULTS_JSON.read_text(encoding="utf-8"))
         self.assertTrue(payload["all_checks_passed"])
-        self.assertEqual(payload["theorem_1_perturbation_and_corollary_1_1"]["num_trajectories"], 200)
+        self.assertEqual(payload["theorem_1_perturbation_and_corollary_1_1"]["num_trajectories"], 300)
         self.assertEqual(payload["theorem_1_perturbation_and_corollary_1_1"]["fp64_bound_violations"], 0)
         self.assertEqual(payload["theorem_1_perturbation_and_corollary_1_1"]["fp16_bound_violations"], 0)
+        self.assertEqual(payload["theorem_1_perturbation_and_corollary_1_1"]["interior_varlen_fp64_violations"], 0)
+        self.assertEqual(payload["theorem_1_perturbation_and_corollary_1_1"]["interior_varlen_fp16_violations"], 0)
         self.assertGreaterEqual(
             payload["theorem_2_distributed_mesi_kv_model_checking"]["mesikv_2_agents_epoch3"]["reachable_states"],
             10_000,

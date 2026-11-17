@@ -252,6 +252,37 @@ def build_dataset_staging(stage_dir: Path, username: str) -> Dict[str, Any]:
             )
     _write_jsonl(stage_dir / "data" / "multi_agent_leases" / "train.jsonl", ma_rows)
 
+    lc_path = REPO_ROOT / "coherencebench" / "results" / "long_context_and_latency.json"
+    lc_rows: List[Dict[str, Any]] = []
+    if lc_path.exists():
+        lc_data = json.loads(lc_path.read_text(encoding="utf-8"))
+        for mid, m_horiz in lc_data.get("models", {}).items():
+            for hk, hv in m_horiz.items():
+                sm = hv["summary"]
+                st = sm["stage_latency_breakdown_ms"]
+                for m_name, mv in sm["methods"].items():
+                    lc_rows.append(
+                        {
+                            "model_id": str(mid),
+                            "horizon": str(hk),
+                            "num_scenarios": int(sm["num_scenarios"]),
+                            "mean_blocks": float(sm["mean_blocks"]),
+                            "mean_pre_query_tokens": float(sm["mean_pre_query_tokens"]),
+                            "tracker_prefill_overhead_pct": float(st["tracker_prefill_overhead_pct"]),
+                            "calibration_and_dag_ms": float(st["calibration_and_dag_ms"]),
+                            "rope_shift_and_splice_ms": float(st["rope_shift_and_splice_ms"]),
+                            "method": str(m_name),
+                            "accuracy_pct": float(mv["accuracy_pct"]),
+                            "oracle_agreement_pct": float(mv["oracle_agreement_pct"]),
+                            "kv_tokens_saved_pct": float(mv["kv_tokens_saved_pct"]),
+                            "prefill_token_ratio_vs_concord": float(mv["prefill_token_ratio_vs_concord"]),
+                            "mean_reconcile_latency_ms": float(mv["mean_reconcile_latency_ms"]),
+                            "wallclock_speedup_vs_concord": float(mv["wallclock_speedup_vs_concord"]),
+                        }
+                    )
+        if lc_rows:
+            _write_jsonl(stage_dir / "data" / "long_horizon_scaling" / "train.jsonl", lc_rows)
+
     raw_dir = stage_dir / "raw_telemetry"
     raw_dir.mkdir(parents=True, exist_ok=True)
     for src in (
@@ -279,9 +310,18 @@ def build_dataset_staging(stage_dir: Path, username: str) -> Dict[str, Any]:
             f"| `{ms['model_id']}` (`N={ms['num_scenarios']}`) | "
             f"{ll['oracle_agreement_pct']:.2f}% | {pk['oracle_agreement_pct']:.2f}% | "
             f"**{mk['oracle_agreement_pct']:.2f}%** | **{mk['pct_downstream_kv_tokens_saved']:.2f}%** "
-            f"(`{mk['effective_prefill_token_speedup_vs_concord']:.2f}x`) |"
+            f"(`{mk['effective_prefill_token_speedup_vs_concord']:.2f}x` tok / `{mk['wallclock_speedup_vs_concord']:.2f}x` wall) |"
         )
     summary_table_md = "\n".join(summary_lines)
+
+    lh_cfg_yaml = (
+        "  - config_name: long_horizon_scaling\n"
+        "    data_files:\n"
+        "      - split: train\n"
+        "        path: data/long_horizon_scaling/train.jsonl\n"
+        if lc_rows
+        else ""
+    )
 
     dataset_card = f"""---
 license: apache-2.0
@@ -327,20 +367,20 @@ configs:
     data_files:
       - split: train
         path: data/multi_agent_leases/train.jsonl
----
+{lh_cfg_yaml}---
 
 # CoherenceBench-Agent v1.0
 
 **Official Benchmark Suite & Multi-Model Hardware Telemetry for [`MESI-KV`](https://github.com/batistado/mesikv)**  
 *Interactive Explorer Space:* [`https://huggingface.co/spaces/{username}/MESI-KV-Explorer`](https://huggingface.co/spaces/{username}/MESI-KV-Explorer) | *Hub System Repo:* [`https://huggingface.co/{username}/MESI-KV`](https://huggingface.co/{username}/MESI-KV) | *GitHub:* [`https://github.com/batistado/mesikv`](https://github.com/batistado/mesikv)
 
-`CoherenceBench-Agent` evaluates cross-layer KV-cache and semantic tool-cache coherence when external workspaces mutate mid-trajectory across **24 full-factorial 15–16-turn agent scenarios** spanning **Python AST modules**, **Microservice Config manifests**, and **Live SQLite operational tables with row-version triggers**, covering **1-hop and 2-hop transitive chains**, **Latent Symbol-Bridge vs. Explicit CoT Scratchpads**, and **Same-Length (`Delta = 0`) vs. Variable-Length (`Delta != 0`) RoPE mutations**.
+`CoherenceBench-Agent` evaluates cross-layer KV-cache and semantic tool-cache coherence when external workspaces mutate mid-trajectory across **24 full-factorial 15–16-turn agent scenarios** (plus **8.5K and 16.5K long-horizon extensions**) spanning **Python AST modules**, **Microservice Config manifests**, and **Live SQLite operational tables with row-version triggers**, covering **1-hop and 2-hop transitive chains**, **Latent Symbol-Bridge vs. Explicit CoT Scratchpads**, and **Same-Length (`Delta = 0`) vs. Variable-Length (`Delta != 0`) RoPE mutations**.
 
 ![Architecture Overview](figures/fig1_architecture_overview.png)
 
 ## Verified Headline Summary (`tau_kv = 0.12`, Order-Statistic Calibrated)
 
-| Model | `Leyline` Oracle Match | `PatchKV` Oracle Match | **`MESI-KV` Oracle Match** | **`MESI-KV` Downstream KV Saved** |
+| Model | `Leyline` Oracle Match | `PatchKV` Oracle Match | **`MESI-KV` Oracle Match** | **`MESI-KV` Downstream KV Saved (Tok / Wall)** |
 | :--- | ---: | ---: | ---: | ---: |
 {summary_table_md}
 

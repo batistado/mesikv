@@ -35,13 +35,13 @@
   },
   "aggregate_by_mode": {
     "No-Coherence": {
-      "mean_stale_semantic_tool_cache_hit_rate_pct": 47.96,
-      "mean_stale_kv_pool_hit_rate_pct": 88.03,
+      "mean_stale_semantic_tool_cache_hit_rate_pct": 49.0,
+      "mean_stale_kv_pool_hit_rate_pct": 88.14,
       "mean_silent_tainted_action_commit_rate_pct": 100.0,
       "mean_false_positive_collateral_kv_eviction_rate_pct": 0.0,
       "mean_false_blocked_clean_commit_rate_pct": 0.0,
-      "mean_read_lease_p50_us": 1.39,
-      "mean_read_lease_p99_us": 2.34,
+      "mean_read_lease_p50_us": 1.79,
+      "mean_read_lease_p99_us": 3.33,
       "mean_write_invalidate_p50_us": 0.0,
       "mean_write_invalidate_p99_us": 0.0
     },
@@ -51,8 +51,8 @@
       "mean_silent_tainted_action_commit_rate_pct": 0.0,
       "mean_false_positive_collateral_kv_eviction_rate_pct": 100.0,
       "mean_false_blocked_clean_commit_rate_pct": 100.0,
-      "mean_read_lease_p50_us": 0.65,
-      "mean_read_lease_p99_us": 2.0,
+      "mean_read_lease_p50_us": 0.73,
+      "mean_read_lease_p99_us": 2.87,
       "mean_write_invalidate_p50_us": 0.0,
       "mean_write_invalidate_p99_us": 0.0
     },
@@ -62,20 +62,64 @@
       "mean_silent_tainted_action_commit_rate_pct": 0.0,
       "mean_false_positive_collateral_kv_eviction_rate_pct": 0.0,
       "mean_false_blocked_clean_commit_rate_pct": 0.0,
-      "mean_read_lease_p50_us": 0.66,
-      "mean_read_lease_p99_us": 2.05,
-      "mean_write_invalidate_p50_us": 4.59,
-      "mean_write_invalidate_p99_us": 13.63
+      "mean_read_lease_p50_us": 0.81,
+      "mean_read_lease_p99_us": 2.54,
+      "mean_write_invalidate_p50_us": 5.68,
+      "mean_write_invalidate_p99_us": 20.04
     }
   },
+  "tau_act_sensitivity_p8": [
+    {
+      "tau_act": 0.005,
+      "satisfies_theorem2_tau_kv_le_tau_act": false,
+      "silent_tainted_action_commit_rate_pct": 0.0,
+      "false_blocked_clean_commit_rate_pct": 100.0,
+      "commit_validate_p99_us": 6.46
+    },
+    {
+      "tau_act": 0.015,
+      "satisfies_theorem2_tau_kv_le_tau_act": false,
+      "silent_tainted_action_commit_rate_pct": 0.0,
+      "false_blocked_clean_commit_rate_pct": 38.3,
+      "commit_validate_p99_us": 6.42
+    },
+    {
+      "tau_act": 0.08,
+      "satisfies_theorem2_tau_kv_le_tau_act": false,
+      "silent_tainted_action_commit_rate_pct": 0.0,
+      "false_blocked_clean_commit_rate_pct": 0.0,
+      "commit_validate_p99_us": 5.67
+    },
+    {
+      "tau_act": 0.12,
+      "satisfies_theorem2_tau_kv_le_tau_act": true,
+      "silent_tainted_action_commit_rate_pct": 0.0,
+      "false_blocked_clean_commit_rate_pct": 0.0,
+      "commit_validate_p99_us": 5.42
+    },
+    {
+      "tau_act": 0.2,
+      "satisfies_theorem2_tau_kv_le_tau_act": true,
+      "silent_tainted_action_commit_rate_pct": 0.0,
+      "false_blocked_clean_commit_rate_pct": 2.13,
+      "commit_validate_p99_us": 7.0
+    },
+    {
+      "tau_act": 0.4,
+      "satisfies_theorem2_tau_kv_le_tau_act": true,
+      "silent_tainted_action_commit_rate_pct": 100.0,
+      "false_blocked_clean_commit_rate_pct": 0.0,
+      "commit_validate_p99_us": 6.04
+    }
+  ],
   "results_by_concurrency": {
     "P=1": {
       "No-Coherence": {
         "mode": "No-Coherence",
         "concurrency_agents": 1,
         "num_operations": 500,
-        "wall_time_ms": 286.91,
-        "throughput_ops_per_sec": 1742.7,
+        "wall_time_ms": 311.53,
+        "throughput_ops_per_sec": 1605.0,
         "stale_semantic_tool_cache_hit_rate_pct": 46.12,
         "stale_kv_pool_hit_rate_pct": 87.93,
         "silent_tainted_action_commit_rate_pct": 100.0,
@@ -95,22 +139,22 @@
           "false_blocked_clean_commits": 0
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 1.08,
-          "read_lease_p99_us": 1.75,
+          "read_lease_p50_us": 1.25,
+          "read_lease_p99_us": 2.46,
           "write_invalidate_p50_us": 0.0,
           "write_invalidate_p99_us": 0.0,
           "commit_validate_p50_us": 0.0,
           "commit_validate_p99_us": 0.0,
           "python_ast_scan_p50_us": 0.0,
-          "sqlite_trigger_update_p50_us": 1756.96
+          "sqlite_trigger_update_p50_us": 1946.12
         }
       },
       "Coarse-File-Table": {
         "mode": "Coarse-File-Table",
         "concurrency_agents": 1,
         "num_operations": 500,
-        "wall_time_ms": 284.5,
-        "throughput_ops_per_sec": 1757.4,
+        "wall_time_ms": 326.91,
+        "throughput_ops_per_sec": 1529.5,
         "stale_semantic_tool_cache_hit_rate_pct": 0.0,
         "stale_kv_pool_hit_rate_pct": 0.0,
         "silent_tainted_action_commit_rate_pct": 0.0,
@@ -130,22 +174,22 @@
           "false_blocked_clean_commits": 43
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 0.58,
-          "read_lease_p99_us": 1.25,
+          "read_lease_p50_us": 0.71,
+          "read_lease_p99_us": 2.71,
           "write_invalidate_p50_us": 0.0,
           "write_invalidate_p99_us": 0.0,
           "commit_validate_p50_us": 0.0,
           "commit_validate_p99_us": 0.0,
           "python_ast_scan_p50_us": 0.0,
-          "sqlite_trigger_update_p50_us": 1777.5
+          "sqlite_trigger_update_p50_us": 1896.58
         }
       },
       "MESI-KV": {
         "mode": "MESI-KV",
         "concurrency_agents": 1,
         "num_operations": 500,
-        "wall_time_ms": 287.56,
-        "throughput_ops_per_sec": 1738.8,
+        "wall_time_ms": 392.68,
+        "throughput_ops_per_sec": 1273.3,
         "stale_semantic_tool_cache_hit_rate_pct": 0.0,
         "stale_kv_pool_hit_rate_pct": 0.0,
         "silent_tainted_action_commit_rate_pct": 0.0,
@@ -165,14 +209,14 @@
           "false_blocked_clean_commits": 0
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 0.62,
-          "read_lease_p99_us": 1.33,
-          "write_invalidate_p50_us": 4.0,
-          "write_invalidate_p99_us": 10.33,
-          "commit_validate_p50_us": 2.46,
-          "commit_validate_p99_us": 5.42,
-          "python_ast_scan_p50_us": 150.75,
-          "sqlite_trigger_update_p50_us": 1793.0
+          "read_lease_p50_us": 0.75,
+          "read_lease_p99_us": 1.83,
+          "write_invalidate_p50_us": 5.21,
+          "write_invalidate_p99_us": 17.21,
+          "commit_validate_p50_us": 3.25,
+          "commit_validate_p99_us": 6.33,
+          "python_ast_scan_p50_us": 165.08,
+          "sqlite_trigger_update_p50_us": 1893.67
         }
       }
     },
@@ -181,8 +225,8 @@
         "mode": "No-Coherence",
         "concurrency_agents": 2,
         "num_operations": 500,
-        "wall_time_ms": 296.44,
-        "throughput_ops_per_sec": 1686.7,
+        "wall_time_ms": 317.2,
+        "throughput_ops_per_sec": 1576.3,
         "stale_semantic_tool_cache_hit_rate_pct": 43.26,
         "stale_kv_pool_hit_rate_pct": 89.3,
         "silent_tainted_action_commit_rate_pct": 100.0,
@@ -202,22 +246,22 @@
           "false_blocked_clean_commits": 0
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 1.46,
-          "read_lease_p99_us": 2.62,
+          "read_lease_p50_us": 2.04,
+          "read_lease_p99_us": 3.25,
           "write_invalidate_p50_us": 0.0,
           "write_invalidate_p99_us": 0.0,
           "commit_validate_p50_us": 0.0,
           "commit_validate_p99_us": 0.0,
           "python_ast_scan_p50_us": 0.0,
-          "sqlite_trigger_update_p50_us": 1850.33
+          "sqlite_trigger_update_p50_us": 1978.0
         }
       },
       "Coarse-File-Table": {
         "mode": "Coarse-File-Table",
         "concurrency_agents": 2,
         "num_operations": 500,
-        "wall_time_ms": 312.81,
-        "throughput_ops_per_sec": 1598.4,
+        "wall_time_ms": 308.5,
+        "throughput_ops_per_sec": 1620.7,
         "stale_semantic_tool_cache_hit_rate_pct": 0.0,
         "stale_kv_pool_hit_rate_pct": 0.0,
         "silent_tainted_action_commit_rate_pct": 0.0,
@@ -229,30 +273,30 @@
           "stale_tool_cache_hits": 0,
           "kv_lookups_total": 215,
           "stale_kv_hits": 0,
-          "collateral_sibling_blocks_exposed": 80,
-          "collateral_sibling_blocks_evicted": 80,
+          "collateral_sibling_blocks_exposed": 79,
+          "collateral_sibling_blocks_evicted": 79,
           "tainted_commit_attempts": 37,
           "silent_tainted_commits": 0,
           "clean_commit_attempts": 52,
           "false_blocked_clean_commits": 52
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 0.67,
-          "read_lease_p99_us": 2.25,
+          "read_lease_p50_us": 0.75,
+          "read_lease_p99_us": 2.83,
           "write_invalidate_p50_us": 0.0,
           "write_invalidate_p99_us": 0.0,
           "commit_validate_p50_us": 0.0,
           "commit_validate_p99_us": 0.0,
           "python_ast_scan_p50_us": 0.0,
-          "sqlite_trigger_update_p50_us": 1798.0
+          "sqlite_trigger_update_p50_us": 1878.33
         }
       },
       "MESI-KV": {
         "mode": "MESI-KV",
         "concurrency_agents": 2,
         "num_operations": 500,
-        "wall_time_ms": 278.88,
-        "throughput_ops_per_sec": 1792.9,
+        "wall_time_ms": 315.43,
+        "throughput_ops_per_sec": 1585.1,
         "stale_semantic_tool_cache_hit_rate_pct": 0.0,
         "stale_kv_pool_hit_rate_pct": 0.0,
         "silent_tainted_action_commit_rate_pct": 0.0,
@@ -264,7 +308,7 @@
           "stale_tool_cache_hits": 0,
           "kv_lookups_total": 215,
           "stale_kv_hits": 0,
-          "collateral_sibling_blocks_exposed": 250,
+          "collateral_sibling_blocks_exposed": 251,
           "collateral_sibling_blocks_evicted": 0,
           "tainted_commit_attempts": 37,
           "silent_tainted_commits": 0,
@@ -272,14 +316,14 @@
           "false_blocked_clean_commits": 0
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 0.67,
-          "read_lease_p99_us": 2.12,
-          "write_invalidate_p50_us": 4.46,
-          "write_invalidate_p99_us": 9.17,
-          "commit_validate_p50_us": 2.42,
-          "commit_validate_p99_us": 3.54,
-          "python_ast_scan_p50_us": 149.54,
-          "sqlite_trigger_update_p50_us": 1704.42
+          "read_lease_p50_us": 0.83,
+          "read_lease_p99_us": 2.79,
+          "write_invalidate_p50_us": 5.88,
+          "write_invalidate_p99_us": 19.46,
+          "commit_validate_p50_us": 3.25,
+          "commit_validate_p99_us": 6.5,
+          "python_ast_scan_p50_us": 161.92,
+          "sqlite_trigger_update_p50_us": 1914.12
         }
       }
     },
@@ -288,9 +332,9 @@
         "mode": "No-Coherence",
         "concurrency_agents": 4,
         "num_operations": 500,
-        "wall_time_ms": 403.5,
-        "throughput_ops_per_sec": 1239.1,
-        "stale_semantic_tool_cache_hit_rate_pct": 42.29,
+        "wall_time_ms": 399.8,
+        "throughput_ops_per_sec": 1250.6,
+        "stale_semantic_tool_cache_hit_rate_pct": 42.73,
         "stale_kv_pool_hit_rate_pct": 84.14,
         "silent_tainted_action_commit_rate_pct": 100.0,
         "false_positive_collateral_kv_eviction_rate_pct": 0.0,
@@ -298,7 +342,7 @@
         "raw_counters": {
           "tool_reads_total": 227,
           "tool_cache_hits": 159,
-          "stale_tool_cache_hits": 96,
+          "stale_tool_cache_hits": 97,
           "kv_lookups_total": 227,
           "stale_kv_hits": 191,
           "collateral_sibling_blocks_exposed": 433,
@@ -309,22 +353,22 @@
           "false_blocked_clean_commits": 0
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 1.5,
-          "read_lease_p99_us": 2.38,
+          "read_lease_p50_us": 2.08,
+          "read_lease_p99_us": 3.88,
           "write_invalidate_p50_us": 0.0,
           "write_invalidate_p99_us": 0.0,
           "commit_validate_p50_us": 0.0,
           "commit_validate_p99_us": 0.0,
           "python_ast_scan_p50_us": 0.0,
-          "sqlite_trigger_update_p50_us": 2119.12
+          "sqlite_trigger_update_p50_us": 2064.88
         }
       },
       "Coarse-File-Table": {
         "mode": "Coarse-File-Table",
         "concurrency_agents": 4,
         "num_operations": 500,
-        "wall_time_ms": 299.57,
-        "throughput_ops_per_sec": 1669.0,
+        "wall_time_ms": 346.35,
+        "throughput_ops_per_sec": 1443.6,
         "stale_semantic_tool_cache_hit_rate_pct": 0.0,
         "stale_kv_pool_hit_rate_pct": 0.0,
         "silent_tainted_action_commit_rate_pct": 0.0,
@@ -332,34 +376,34 @@
         "false_blocked_clean_commit_rate_pct": 100.0,
         "raw_counters": {
           "tool_reads_total": 227,
-          "tool_cache_hits": 34,
+          "tool_cache_hits": 35,
           "stale_tool_cache_hits": 0,
           "kv_lookups_total": 227,
           "stale_kv_hits": 0,
-          "collateral_sibling_blocks_exposed": 103,
-          "collateral_sibling_blocks_evicted": 103,
+          "collateral_sibling_blocks_exposed": 100,
+          "collateral_sibling_blocks_evicted": 100,
           "tainted_commit_attempts": 38,
           "silent_tainted_commits": 0,
           "clean_commit_attempts": 34,
           "false_blocked_clean_commits": 34
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 0.67,
-          "read_lease_p99_us": 2.29,
+          "read_lease_p50_us": 0.75,
+          "read_lease_p99_us": 2.92,
           "write_invalidate_p50_us": 0.0,
           "write_invalidate_p99_us": 0.0,
           "commit_validate_p50_us": 0.0,
           "commit_validate_p99_us": 0.0,
           "python_ast_scan_p50_us": 0.0,
-          "sqlite_trigger_update_p50_us": 1804.08
+          "sqlite_trigger_update_p50_us": 2011.92
         }
       },
       "MESI-KV": {
         "mode": "MESI-KV",
         "concurrency_agents": 4,
         "num_operations": 500,
-        "wall_time_ms": 363.65,
-        "throughput_ops_per_sec": 1374.9,
+        "wall_time_ms": 385.9,
+        "throughput_ops_per_sec": 1295.7,
         "stale_semantic_tool_cache_hit_rate_pct": 0.0,
         "stale_kv_pool_hit_rate_pct": 0.0,
         "silent_tainted_action_commit_rate_pct": 0.0,
@@ -367,7 +411,7 @@
         "false_blocked_clean_commit_rate_pct": 0.0,
         "raw_counters": {
           "tool_reads_total": 227,
-          "tool_cache_hits": 101,
+          "tool_cache_hits": 100,
           "stale_tool_cache_hits": 0,
           "kv_lookups_total": 227,
           "stale_kv_hits": 0,
@@ -379,14 +423,14 @@
           "false_blocked_clean_commits": 0
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 0.67,
-          "read_lease_p99_us": 2.21,
-          "write_invalidate_p50_us": 5.12,
-          "write_invalidate_p99_us": 18.83,
-          "commit_validate_p50_us": 2.62,
-          "commit_validate_p99_us": 5.83,
-          "python_ast_scan_p50_us": 155.96,
-          "sqlite_trigger_update_p50_us": 1959.42
+          "read_lease_p50_us": 0.92,
+          "read_lease_p99_us": 3.0,
+          "write_invalidate_p50_us": 6.5,
+          "write_invalidate_p99_us": 24.46,
+          "commit_validate_p50_us": 4.08,
+          "commit_validate_p99_us": 7.0,
+          "python_ast_scan_p50_us": 168.71,
+          "sqlite_trigger_update_p50_us": 1989.42
         }
       }
     },
@@ -395,19 +439,19 @@
         "mode": "No-Coherence",
         "concurrency_agents": 8,
         "num_operations": 500,
-        "wall_time_ms": 383.87,
-        "throughput_ops_per_sec": 1302.5,
-        "stale_semantic_tool_cache_hit_rate_pct": 60.19,
-        "stale_kv_pool_hit_rate_pct": 90.74,
+        "wall_time_ms": 440.91,
+        "throughput_ops_per_sec": 1134.0,
+        "stale_semantic_tool_cache_hit_rate_pct": 63.89,
+        "stale_kv_pool_hit_rate_pct": 91.2,
         "silent_tainted_action_commit_rate_pct": 100.0,
         "false_positive_collateral_kv_eviction_rate_pct": 0.0,
         "false_blocked_clean_commit_rate_pct": 0.0,
         "raw_counters": {
           "tool_reads_total": 216,
           "tool_cache_hits": 174,
-          "stale_tool_cache_hits": 130,
+          "stale_tool_cache_hits": 138,
           "kv_lookups_total": 216,
-          "stale_kv_hits": 196,
+          "stale_kv_hits": 197,
           "collateral_sibling_blocks_exposed": 474,
           "collateral_sibling_blocks_evicted": 0,
           "tainted_commit_attempts": 36,
@@ -416,22 +460,22 @@
           "false_blocked_clean_commits": 0
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 1.5,
-          "read_lease_p99_us": 2.62,
+          "read_lease_p50_us": 1.79,
+          "read_lease_p99_us": 3.71,
           "write_invalidate_p50_us": 0.0,
           "write_invalidate_p99_us": 0.0,
           "commit_validate_p50_us": 0.0,
           "commit_validate_p99_us": 0.0,
           "python_ast_scan_p50_us": 0.0,
-          "sqlite_trigger_update_p50_us": 2024.58
+          "sqlite_trigger_update_p50_us": 2004.08
         }
       },
       "Coarse-File-Table": {
         "mode": "Coarse-File-Table",
         "concurrency_agents": 8,
         "num_operations": 500,
-        "wall_time_ms": 369.44,
-        "throughput_ops_per_sec": 1353.4,
+        "wall_time_ms": 323.03,
+        "throughput_ops_per_sec": 1547.8,
         "stale_semantic_tool_cache_hit_rate_pct": 0.0,
         "stale_kv_pool_hit_rate_pct": 0.0,
         "silent_tainted_action_commit_rate_pct": 0.0,
@@ -439,34 +483,34 @@
         "false_blocked_clean_commit_rate_pct": 100.0,
         "raw_counters": {
           "tool_reads_total": 216,
-          "tool_cache_hits": 26,
+          "tool_cache_hits": 27,
           "stale_tool_cache_hits": 0,
           "kv_lookups_total": 216,
           "stale_kv_hits": 0,
-          "collateral_sibling_blocks_exposed": 93,
-          "collateral_sibling_blocks_evicted": 93,
+          "collateral_sibling_blocks_exposed": 104,
+          "collateral_sibling_blocks_evicted": 104,
           "tainted_commit_attempts": 36,
           "silent_tainted_commits": 0,
           "clean_commit_attempts": 47,
           "false_blocked_clean_commits": 47
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 0.67,
-          "read_lease_p99_us": 2.21,
+          "read_lease_p50_us": 0.71,
+          "read_lease_p99_us": 3.0,
           "write_invalidate_p50_us": 0.0,
           "write_invalidate_p99_us": 0.0,
           "commit_validate_p50_us": 0.0,
           "commit_validate_p99_us": 0.0,
           "python_ast_scan_p50_us": 0.0,
-          "sqlite_trigger_update_p50_us": 1931.79
+          "sqlite_trigger_update_p50_us": 1834.83
         }
       },
       "MESI-KV": {
         "mode": "MESI-KV",
         "concurrency_agents": 8,
         "num_operations": 500,
-        "wall_time_ms": 336.83,
-        "throughput_ops_per_sec": 1484.4,
+        "wall_time_ms": 408.07,
+        "throughput_ops_per_sec": 1225.3,
         "stale_semantic_tool_cache_hit_rate_pct": 0.0,
         "stale_kv_pool_hit_rate_pct": 0.0,
         "silent_tainted_action_commit_rate_pct": 0.0,
@@ -474,11 +518,11 @@
         "false_blocked_clean_commit_rate_pct": 0.0,
         "raw_counters": {
           "tool_reads_total": 216,
-          "tool_cache_hits": 107,
+          "tool_cache_hits": 110,
           "stale_tool_cache_hits": 0,
           "kv_lookups_total": 216,
           "stale_kv_hits": 0,
-          "collateral_sibling_blocks_exposed": 301,
+          "collateral_sibling_blocks_exposed": 315,
           "collateral_sibling_blocks_evicted": 0,
           "tainted_commit_attempts": 36,
           "silent_tainted_commits": 0,
@@ -486,14 +530,14 @@
           "false_blocked_clean_commits": 0
         },
         "directory_latency_us": {
-          "read_lease_p50_us": 0.67,
+          "read_lease_p50_us": 0.75,
           "read_lease_p99_us": 2.54,
-          "write_invalidate_p50_us": 4.79,
-          "write_invalidate_p99_us": 16.21,
-          "commit_validate_p50_us": 2.67,
-          "commit_validate_p99_us": 4.46,
-          "python_ast_scan_p50_us": 154.79,
-          "sqlite_trigger_update_p50_us": 1765.08
+          "write_invalidate_p50_us": 5.12,
+          "write_invalidate_p99_us": 19.04,
+          "commit_validate_p50_us": 3.29,
+          "commit_validate_p99_us": 5.75,
+          "python_ast_scan_p50_us": 159.21,
+          "sqlite_trigger_update_p50_us": 2022.08
         }
       }
     }

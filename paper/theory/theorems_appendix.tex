@@ -176,7 +176,7 @@ Along $p(t) = \softmax(s + t\delta)$, $p_i'(t) = p_i(t)(\delta_i - \mathbb{E}_{p
 
 \begin{theorem}[Transitive Output Perturbation Bound under Surgical KV Reconciliation]
 \label{thm:surgical_perturbation}
-Suppose granule $g \in \mathcal{G}$ mutates $B_s \to B_s'$ with length shift $\Delta = |B_s'| - |B_s|$ (where either $s = 0$ with arbitrary $\Delta \in \mathbb{Z}$, $|B_0'| \ge 1$, or $s \in \{0, \dots, M-1\}$ with $\Delta = 0$), and $v_{\min} := \min_{\ell, \bar{h}, i \in B_{0:M-1}} \|v_i^{\mathrm{pre},(\ell,\bar{h})}\|_2 > 0$. Let $\MESIKV$ recompute $B_s'$ and all tainted blocks $\mathcal{D}(\tau_{\mathrm{kv}}) = \{B_u : u > s, \Taint(B_u, g) > \tau_{\mathrm{kv}}\}$ in topological order while retaining clean blocks $B_c \notin \mathcal{D}(\tau_{\mathrm{kv}})$ ($c > s$) with $\widehat{R}_\Delta$-shifted keys. Define $\beta_X^{(\ell,h)} := \|W_X^{(\ell,h)}\|_2 \|\gamma_{\mathrm{attn}}^{(\ell)}\|_\infty \sqrt{d}$ ($X \in \{Q, K, V\}$), $L_{\mathrm{rms},\bullet}^{(\ell)} := \frac{2\|\gamma_\bullet^{(\ell)}\|_\infty}{r_{\min,\bullet}^{(\ell)} + \sqrt{\epsilon_{\mathrm{rms}}}}$, and
+Suppose granule $g \in \mathcal{G}$ mutates any block $B_s \to B_s'$ ($s \in \{0, \dots, M-1\}$, $|B_s'| \ge 1$) with arbitrary signed length shift $\Delta = |B_s'| - |B_s| \in \mathbb{Z}$, and $v_{\min} := \min_{\ell, \bar{h}, i \in B_{0:M-1}} \|v_i^{\mathrm{pre},(\ell,\bar{h})}\|_2 > 0$. Let $\MESIKV$ recompute $B_s'$ and all tainted blocks $\mathcal{D}(\tau_{\mathrm{kv}}) = \{B_u : u > s, \Taint(B_u, g) > \tau_{\mathrm{kv}}\}$ in topological order while retaining clean blocks $\mathcal{U}_{\mathrm{clean}}(\tau_{\mathrm{kv}}) := \{s+1,\dots,M-1\}\setminus\mathcal{D}(\tau_{\mathrm{kv}})$ with $\widehat{R}_\Delta$-shifted keys. Define $\beta_X^{(\ell,h)} := \|W_X^{(\ell,h)}\|_2 \|\gamma_{\mathrm{attn}}^{(\ell)}\|_\infty \sqrt{d}$ ($X \in \{Q, K, V\}$), $L_{\mathrm{rms},\bullet}^{(\ell)} := \frac{2\|\gamma_\bullet^{(\ell)}\|_\infty}{r_{\min,\bullet}^{(\ell)} + \sqrt{\epsilon_{\mathrm{rms}}}}$, rotary chordal factor $\omega(\Delta,\theta) := \max_{0\le m < d_h/2} 2|\sin(\tfrac{1}{2}\Delta\theta_m)| \in [0, 2]$, prefix mass $\Pi(s) := \max_{s < u < M}\sum_{p=0}^{s-1}\mathcal{I}(B_u \leftarrow B_p)$ ($\Pi(0):=0$), suffix cap $\iota_{\max} := \max_{s < m < u < M}\mathcal{I}(B_u \leftarrow B_m)$, and
 \begin{align}
 \kappa_Q^{(\ell,h)} &:= \frac{\beta_V^{(\ell,h)} \beta_K^{(\ell,h)}}{\sqrt{d_h}} \big\|W_Q^{(\ell,h)}\big\|_2, \qquad
 \kappa_{KV}^{(\ell,h)} := \frac{\beta_V^{(\ell,h)} \beta_Q^{(\ell,h)}}{\sqrt{d_h}} \big\|W_K^{(\ell,\bar{h})}\big\|_2 + \big\|W_V^{(\ell,\bar{h})}\big\|_2, \nonumber \\
@@ -184,51 +184,57 @@ L_{\mathrm{attn,ctx}}^{(\ell)} &:= \big\|W_O^{(\ell)}\big\|_2 L_{\mathrm{rms,att
 L_{\mathrm{attn,self}}^{(\ell)} := \big\|W_O^{(\ell)}\big\|_2 L_{\mathrm{rms,attn}}^{(\ell)} \sqrt{\sum_{h=1}^H \big(\kappa_Q^{(\ell,h)}\big)^2} + L_{\mathrm{attn,ctx}}^{(\ell)}, \nonumber \\
 \Lambda_{\mathrm{mut}}^{(\ell,h)} &:= \max\!\left(1, \frac{|B_s'|}{|B_s|}\right)\exp\!\left(\frac{2\beta_Q^{(\ell,h)}\beta_K^{(\ell,h)}}{\sqrt{d_h}}\right), \qquad
 \Lambda_{\mathrm{osc}}^{(\ell,h)} := \max\!\left(1, \frac{|B_s|}{|B_s'|}\right)\exp\!\left(\frac{4\beta_Q^{(\ell,h)}\beta_K^{(\ell,h)}}{\sqrt{d_h}}\right), \nonumber \\
-\mu_{\mathrm{dir}}^{(\ell,h)} &:= \left(1 + \frac{(1 + 2\Lambda_{\mathrm{mut}}^{(\ell,h)})\beta_V^{(\ell,h)}}{v_{\min}}\right)\big(b_{\max}\beta_V^{(\ell,h)} + \varepsilon\big), \nonumber \\
+\mu_{\mathrm{dir}}^{(\ell,h)} &:= \left(1 + \frac{(1 + 2\Lambda_{\mathrm{mut}}^{(\ell,h)})\beta_V^{(\ell,h)}}{v_{\min}}\right)\big(b_{\max}\beta_V^{(\ell,h)} + \varepsilon\big), \qquad
+\mu_{\mathrm{p2s}}^{(\ell,h)} := \Lambda_{\mathrm{osc}}^{(\ell,h)} \frac{b_{\max}\beta_V^{(\ell,h)} + \varepsilon}{v_{\min}}\cdot \frac{2\beta_V^{(\ell,h)}\beta_Q^{(\ell,h)}\beta_K^{(\ell,h)}}{\sqrt{d_h}}, \nonumber \\
 \mu_{\mathrm{ind}}^{(\ell,h)} &:= \Lambda_{\mathrm{osc}}^{(\ell,h)} \frac{b_{\max}\beta_V^{(\ell,h)} + \varepsilon}{v_{\min}} L_{\mathrm{rms,attn}}^{(\ell)}\!\left(\frac{2\beta_V^{(\ell,h)}\beta_Q^{(\ell,h)}}{\sqrt{d_h}}\big\|W_K^{(\ell,\bar{h})}\big\|_2 + \big\|W_V^{(\ell,\bar{h})}\big\|_2\right), \nonumber \\
-\Gamma_{\mathrm{dir}}^{(\ell)} &:= \big\|W_O^{(\ell)}\big\|_2 \sqrt{\sum_{h=1}^H \big(\mu_{\mathrm{dir}}^{(\ell,h)}\big)^2}, \qquad
-\Gamma_{\mathrm{ind}}^{(\ell)} := \big\|W_O^{(\ell)}\big\|_2 \sqrt{\sum_{h=1}^H \big(\mu_{\mathrm{ind}}^{(\ell,h)}\big)^2}.
+\Gamma_Z^{(\ell)} &:= \big\|W_O^{(\ell)}\big\|_2 \sqrt{\sum_{h=1}^H \big(\mu_Z^{(\ell,h)}\big)^2} \qquad (Z \in \{\mathrm{dir}, \mathrm{ind}, \mathrm{p2s}\}).
 \end{align}
-Then the terminal query representation satisfies
+Then for all $s \in \{0, \dots, M-1\}$ and all $\Delta \in \mathbb{Z}$, the terminal query representation satisfies
 \begin{equation}
-\big\|\hat{H}_T^{(L)} - H_T^{\mathrm{oracle},(L)}\big\|_F \le C_L \cdot \tau_{\mathrm{kv}} + \varepsilon_{\mathrm{fp16}}(\Delta),
+\big\|\hat{H}_T^{(L)} - H_T^{\mathrm{oracle},(L)}\big\|_F \le C_L \cdot \tau_{\mathrm{kv}} + \Psi_L(s, \Delta, \mathcal{D}) + \varepsilon_{\mathrm{fp16}}(\Delta),
 \label{eq:app_thm1_bound}
 \end{equation}
-where $C_L := L_{\mathrm{rms,final}} \bar{C}_L$ is given by the closed-form coupled recursion ($\tilde{C}_0 = \bar{C}_0 = 0$, $(M-2)_+ = \max(0, M-2)$):
+where $\Psi_L(s, \Delta, \mathcal{D}) := \mathbf{1}[s > 0 \land \Delta \neq 0 \land \mathcal{U}_{\mathrm{clean}}(\tau_{\mathrm{kv}}) \neq \emptyset]\, D_L \omega(\Delta,\theta)\Pi(s)$, $C_L := L_{\mathrm{rms,final}} \bar{C}_L$, and $D_L := L_{\mathrm{rms,final}} \bar{D}_L$ obey ($\tilde{C}_0 = \bar{C}_0 = \tilde{D}_0 = \bar{D}_0 = 0$):
 \begin{align}
 \tilde{C}_\ell &= \alpha_{\mathrm{mlp}}^{(\ell)} \Big[\big(1 + L_{\mathrm{attn,self}}^{(\ell)}\big)\tilde{C}_{\ell-1}
   + \max\!\big(\Gamma_{\mathrm{dir}}^{(\ell)},\; (M - 2)_+ \Gamma_{\mathrm{ind}}^{(\ell)} \tilde{C}_{\ell-1}\big)\Big],
   \label{eq:app_ctilde_rec} \\
 \bar{C}_\ell &= \alpha_{\mathrm{mlp}}^{(\ell)} \Big[\big(1 + L_{\mathrm{attn,self}}^{(\ell)}\big)\bar{C}_{\ell-1}
   + L_{\mathrm{attn,ctx}}^{(\ell)} \max\!\big(\tilde{C}_{\ell-1}, \bar{C}_{\ell-1}\big)\Big],
-  \label{eq:app_cbar_rec}
+  \label{eq:app_cbar_rec} \\
+\tilde{D}_\ell &= \alpha_{\mathrm{mlp}}^{(\ell)} \Big[\big(1 + L_{\mathrm{attn,self}}^{(\ell)} + (M - 2)_+ \iota_{\max}\Gamma_{\mathrm{ind}}^{(\ell)}\big)\tilde{D}_{\ell-1}
+  + \Gamma_{\mathrm{p2s}}^{(\ell)}\Big],
+  \label{eq:app_dtilde_rec} \\
+\bar{D}_\ell &= \alpha_{\mathrm{mlp}}^{(\ell)} \Big[\big(1 + L_{\mathrm{attn,self}}^{(\ell)}\big)\bar{D}_{\ell-1}
+  + L_{\mathrm{attn,ctx}}^{(\ell)} \max\!\big(\tilde{D}_{\ell-1}, \bar{D}_{\ell-1}\big)\Big],
+  \label{eq:app_dbar_rec}
 \end{align}
-with $\bar{C}_1 = C_1 = 0$ identically, and $\varepsilon_{\mathrm{fp16}}(\Delta) = O(u_{16})$ vanishing in exact arithmetic.
+with $\bar{C}_1 = C_1 = \bar{D}_1 = D_1 = 0$ identically, and $\varepsilon_{\mathrm{fp16}}(\Delta) = O(u_{16})$ vanishing in exact arithmetic.
 \end{theorem}
 
 \begin{IEEEproof}
-In exact arithmetic ($\varepsilon_{\mathrm{fp16}} = 0$), write $(\cdot)^\star \equiv (\cdot)^{\mathrm{oracle}}$. For $u \le s$, $\MESIKV$ and $\Concord$ produce identical states ($E_u^{(\ell)} = 0$, $\hat{K}_u^{(\ell)} = K_u^{\star,(\ell)}$, $\hat{V}_u^{(\ell)} = V_u^{\star,(\ell)}$). Set $\tilde{E}_u^{(\ell)} := \|H_u^{\mathrm{pre},(\ell)} - H_u^{\star,(\ell)}\|_F$ for $u \in \{s+1, \dots, M-1\}$ and $E_u^{(\ell)} := \|\hat{H}_u^{(\ell)} - H_u^{\star,(\ell)}\|_F$ for $u \in \mathcal{D}(\tau_{\mathrm{kv}}) \cup \{T\}$. We prove by joint induction on $\ell \in \{0, \dots, L\}$ and topological block order $u$ that: (IH-1) $\tilde{E}_u^{(\ell)} \le \tilde{C}_\ell \Taint(B_u, g)$ for all $s < u < M$; and (IH-2) $E_u^{(\ell)} \le \bar{C}_\ell \tau_{\mathrm{kv}}$ for all $u \in \mathcal{D}(\tau_{\mathrm{kv}}) \cup \{T\}$. At $\ell = 0$, unmutated token embeddings match identically, giving $\tilde{E}_u^{(0)} = 0$ and $E_u^{(0)} = 0$.
+In exact arithmetic ($\varepsilon_{\mathrm{fp16}} = 0$), write $(\cdot)^\star \equiv (\cdot)^{\mathrm{oracle}}$. For $u \le s$, $\MESIKV$ and $\Concord$ produce identical states ($E_u^{(\ell)} = 0$). Set $\tilde{E}_u^{(\ell)} := \|H_u^{\mathrm{pre},(\ell)} - H_u^{\star,(\ell)}\|_F$ for $s < u < M$ and $E_u^{(\ell)} := \|\hat{H}_u^{(\ell)} - H_u^{\star,(\ell)}\|_F$ for $u \in \mathcal{D}(\tau_{\mathrm{kv}}) \cup \{T\}$. Joint induction on $\ell$ and $u$ proves: (IH-1) $\tilde{E}_u^{(\ell)} \le \tilde{C}_\ell \Taint(B_u, g) + \tilde{D}_\ell \omega(\Delta,\theta)\Pi(s)$; and (IH-2) $E_u^{(\ell)} \le \bar{C}_\ell \tau_{\mathrm{kv}} + \mathbf{1}[\mathcal{U}_{\mathrm{clean}}\neq\emptyset]\bar{D}_\ell\omega(\Delta,\theta)\Pi(s)$, with base case $\ell = 0$ equal to $0$.
 
-\emph{Step $\ell - 1 \implies \ell$ for IH-1:} Fix $u \in \{s+1, \dots, M-1\}$. Since $s = 0$ or $\Delta = 0$, Proposition~\ref{prop:rope_homomorphism} aligns `pre` queries and keys on $m \neq s$ to the `oracle` frame via $R(\Delta, \theta)$ without altering $A_{j,i}^{\mathrm{pre},(\ell,h)}$. Decompose $O_u^{\star,(\ell,h)} - O_u^{\mathrm{pre},(\ell,h)}$ via two intermediate states:
-(a) Replacing only $(K_s^{\mathrm{pre}}, V_s^{\mathrm{pre}})$ by $(K_{s'}^\star, V_{s'}^\star)$ yields output $\tilde{o}_j$ with partition weights $p_s = \sum_{i \in B_s} A_{j,i}^{\mathrm{pre}}$ and $\tilde{p}_{s'} = \frac{Z_{s'}}{Z_{s'} + Z_{-s}} \le \Lambda_{\mathrm{mut}}^{(\ell,h)} p_s$. Writing $\tilde{o}_j - o_j^{\mathrm{pre}} = \tilde{p}_{s'}(\bar{v}_{j,s'}^\star - \bar{v}_{j,-s}^{\mathrm{pre}}) + p_s \bar{v}_{j,-s}^{\mathrm{pre}} - \sum_{i \in B_s} A_{j,i}^{\mathrm{pre}} v_i^{\mathrm{pre}}$ and bounding $p_s \le v_{\min}^{-1}\sum_{i \in B_s} A_{j,i}^{\mathrm{pre}}\|v_i^{\mathrm{pre}}\|_2$ yields $\|\tilde{O}_u^{(\ell,h)} - O_u^{\mathrm{pre},(\ell,h)}\|_F \le \mu_{\mathrm{dir}}^{(\ell,h)} \mathcal{I}(B_u \leftarrow B_s)$.
-(b) Updating intermediate blocks $s < m < u$ from `pre` to `oracle` (holding $B_u$'s query and intra-block K/V fixed) produces output $O_u^{\mathrm{2a},(\ell,h)}$. Along the segment $s(t)$, bounded logits in $[-S_{\max}, S_{\max}]$ ($S_{\max} = \beta_Q^{(\ell,h)}\beta_K^{(\ell,h)}/\sqrt{d_h}$) imply $A_{j,i}(t) \le \Lambda_{\mathrm{osc}}^{(\ell,h)} A_{j,i}^{\mathrm{pre}}$. Applying Lemma~\ref{lem:softmax_lip} (second bound), Lemma~\ref{lem:rmsnorm_secant}, and IH-1 on $m < u$ gives $\|O_u^{\mathrm{2a},(\ell,h)} - \tilde{O}_u^{(\ell,h)}\|_F \le \mu_{\mathrm{ind}}^{(\ell,h)}\sum_{m=s+1}^{u-1} \mathcal{I}(B_u \leftarrow B_m)\tilde{E}_m^{(\ell-1)} \le (M-2)_+ \mu_{\mathrm{ind}}^{(\ell,h)}\tilde{C}_{\ell-1}\max_{s < m < u}\mathcal{I}(B_u \leftarrow B_m)\Taint(B_m, g)$.
-(c) Updating $B_u$'s own query and intra-block K/V via Lemma~\ref{lem:softmax_lip} (first bound) adds at most $L_{\mathrm{attn,self}}^{(\ell)}\tilde{E}_u^{(\ell-1)}$. Combining (a)--(c) across heads, adding the residual, applying Lemma~\ref{lem:swiglu_lip}, and using $A x + B y \le \max(A, B)(x + y)$ with $x + y = \Taint(B_u, g)$ establishes $\tilde{E}_u^{(\ell)} \le \tilde{C}_\ell \Taint(B_u, g)$.
+\emph{Step $\ell - 1 \implies \ell$ for IH-1:} Fix $u \in \{s+1, \dots, M-1\}$. By Proposition~\ref{prop:rope_homomorphism}, rotating `pre` queries on $B_u$ and `pre` keys on all $m \neq s$ by $R(\Delta, \theta)$ preserves all relative inner products. Decompose $O_u^{\star,(\ell,h)} - O_u^{\mathrm{pre},(\ell,h)}$ across three steps:
+(a) Replacing $(K_s^{\mathrm{pre}}, V_s^{\mathrm{pre}}) \to (K_{s'}^\star, V_{s'}^\star)$ while holding $R_\Delta$-rotated `pre` states on all $m \neq s$ yields $\|\tilde{O}_u^{(\ell,h)} - O_u^{\mathrm{pre},(\ell,h)}\|_F \le \mu_{\mathrm{dir}}^{(\ell,h)} \mathcal{I}(B_u \leftarrow B_s)$.
+(b) Restoring prefix keys $p < s$ from $R_\Delta K_p^{\mathrm{pre}}$ to unshifted $K_p^\star = K_p^{\mathrm{pre}}$ ($\|k_i^\star - R_\Delta k_i^{\mathrm{pre}}\|_2 \le \omega(\Delta,\theta)\beta_K^{(\ell,h)}$, $\Delta v_i = 0$) and updating $s < m < u$ from $(R_\Delta K_m^{\mathrm{pre}}, V_m^{\mathrm{pre}})$ to $(K_m^\star, V_m^\star)$ via Lemma~\ref{lem:softmax_lip} (second bound, $A_{j,i}(t) \le \Lambda_{\mathrm{osc}}^{(\ell,h)} A_{j,i}^{\mathrm{pre}}$) and IH-1 adds at most $\mu_{\mathrm{p2s}}^{(\ell,h)}\omega(\Delta,\theta)\Pi(s) + \mu_{\mathrm{ind}}^{(\ell,h)}\sum_{m=s+1}^{u-1}\mathcal{I}(B_u \leftarrow B_m)\tilde{E}_m^{(\ell-1)}$.
+(c) Updating $B_u$'s own query and intra-block K/V via Lemma~\ref{lem:softmax_lip} (first bound) adds $L_{\mathrm{attn,self}}^{(\ell)}\tilde{E}_u^{(\ell-1)}$. Combining (a)--(c) with Lemma~\ref{lem:swiglu_lip} proves IH-1.
 
-\emph{Step $\ell - 1 \implies \ell$ for IH-2:} Fix $u \in \mathcal{D}(\tau_{\mathrm{kv}}) \cup \{T\}$. For every $s < m < u$, if $m \notin \mathcal{D}(\tau_{\mathrm{kv}})$, then $\Taint(B_m, g) \le \tau_{\mathrm{kv}}$, so Proposition~\ref{prop:rope_homomorphism} and IH-1 bound its layer-$(\ell-1)$ source discrepancy by $\tilde{E}_m^{(\ell-1)} \le \tilde{C}_{\ell-1}\tau_{\mathrm{kv}}$; if $m \in \mathcal{D}(\tau_{\mathrm{kv}})$, IH-2 bounds its discrepancy by $E_m^{(\ell-1)} \le \bar{C}_{\ell-1}\tau_{\mathrm{kv}}$. Applying Lemma~\ref{lem:softmax_lip} (first bound), Minkowski's inequality across $(j, h)$, the attention residual, and Lemma~\ref{lem:swiglu_lip} yields $E_u^{(\ell)} \le \bar{C}_\ell \tau_{\mathrm{kv}}$. Applying Lemma~\ref{lem:rmsnorm_secant} to the final RMSNorm at $u = T, \ell = L$ yields $C_L = L_{\mathrm{rms,final}}\bar{C}_L$. In IEEE-754 FP16, Proposition~\ref{prop:rope_homomorphism} bounds clean-block key-shift rounding by $\sqrt{2}\,u_{16}\beta_K^{(\ell,h)}$, accumulating linearly into $\varepsilon_{\mathrm{fp16}}(\Delta)$.
+\emph{Step $\ell - 1 \implies \ell$ for IH-2:} Fix $u \in \mathcal{D}(\tau_{\mathrm{kv}}) \cup \{T\}$. If $\mathcal{U}_{\mathrm{clean}} = \emptyset$, $E_u^{(\ell)} = 0$; otherwise clean $m \in \mathcal{U}_{\mathrm{clean}}$ satisfy $\Taint(B_m,g) \le \tau_{\mathrm{kv}}$ and IH-1, while dirty $m \in \mathcal{D}(\tau_{\mathrm{kv}})$ satisfy IH-2. Lemma~\ref{lem:softmax_lip} (first bound), Lemma~\ref{lem:swiglu_lip}, and final RMSNorm yield \eqref{eq:app_thm1_bound}, with $\bar{C}_1 = \bar{D}_1 = 0$ and FP16 rounding bounded by Proposition~\ref{prop:rope_homomorphism}.
 \end{IEEEproof}
 
 \begin{corollary}[Greedy Next-Token Exactness Margin Condition]
 \label{cor:greedy_margin}
 Let $\gamma_T := z_{(1)}^{\mathrm{oracle}} - z_{(2)}^{\mathrm{oracle}} > 0$ denote the oracle top-1 vs.\ top-2 logit margin at $B_T$. Whenever
 \begin{equation}
-\gamma_T > 2 \|W_{\mathrm{lm}}\|_2 \big(C_L \tau_{\mathrm{kv}} + \varepsilon_{\mathrm{fp16}}(\Delta)\big),
+\gamma_T > 2 \|W_{\mathrm{lm}}\|_2 \big(C_L \tau_{\mathrm{kv}} + \Psi_L(s, \Delta, \mathcal{D}) + \varepsilon_{\mathrm{fp16}}(\Delta)\big),
 \label{eq:app_margin_cond}
 \end{equation}
 surgical reconciliation emits the exact oracle greedy token: $\arg\max_{v \in \mathcal{V}} \hat{z}_v = \arg\max_{v \in \mathcal{V}} z_v^{\mathrm{oracle}}$.
 \end{corollary}
 
 \begin{IEEEproof}
-By Theorem~\ref{thm:surgical_perturbation}, $\|\hat{z} - z^{\mathrm{oracle}}\|_\infty \le \|W_{\mathrm{lm}}(\hat{h}_T^{(L)} - h_T^{\mathrm{oracle},(L)})\|_2 \le \|W_{\mathrm{lm}}\|_2 (C_L \tau_{\mathrm{kv}} + \varepsilon_{\mathrm{fp16}}(\Delta))$. For $v^\star = \arg\max_v z_v^{\mathrm{oracle}}$ and any $v \neq v^\star$, $\hat{z}_{v^\star} - \hat{z}_v \ge \gamma_T - 2\|\hat{z} - z^{\mathrm{oracle}}\|_\infty > 0$.
+By Theorem~\ref{thm:surgical_perturbation}, $\|\hat{z} - z^{\mathrm{oracle}}\|_\infty \le \|W_{\mathrm{lm}}(\hat{h}_T^{(L)} - h_T^{\mathrm{oracle},(L)})\|_2 \le \|W_{\mathrm{lm}}\|_2 (C_L \tau_{\mathrm{kv}} + \Psi_L(s, \Delta, \mathcal{D}) + \varepsilon_{\mathrm{fp16}}(\Delta))$. For $v^\star = \arg\max_v z_v^{\mathrm{oracle}}$ and any $v \neq v^\star$, $\hat{z}_{v^\star} - \hat{z}_v \ge \gamma_T - 2\|\hat{z} - z^{\mathrm{oracle}}\|_\infty > 0$.
 \end{IEEEproof}
 
 % -----------------------------------------------------------------------------
