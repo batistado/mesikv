@@ -467,10 +467,10 @@ def generate_fig5_multi_agent() -> None:
     ax2.plot(px, write_p99, marker="s", lw=1.2, ls="--", color=COLORS["purple"], label="Write-Invalidate p99")
     ax2.set_xticks(px)
     ax2.set_xticklabels(p_labels)
-    ax2.set_ylim(0, 25)
+    ax2.set_ylim(0, 27)
     ax2.set_xlabel("Concurrent Collaborator Agents (P)")
     ax2.set_ylabel(r"Directory Operation Latency ($\mu$s)")
-    ax2.set_title(r"(b) Sub-20 $\mu$s Lease Directory Scaling")
+    ax2.set_title("(b) Lease Directory Latency Scaling")
     ax2.legend(loc="upper left", fontsize=6.4, frameon=True, facecolor="white", framealpha=0.92)
 
     fig.tight_layout()
