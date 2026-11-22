@@ -38,3 +38,4 @@ hf_cache/
 *.out
 *.synctex.gz
 *.toc
+HANDOFF_CONTEXT.md

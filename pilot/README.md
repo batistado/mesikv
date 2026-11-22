@@ -64,11 +64,11 @@ Empirical validation of **MESI-KV** (*Cross-Layer Directory Coherence and Attent
 
 ```bash
 # Run CPU unit tests (RoPE group homomorphism, transitive 2-hop taint DAG, MESI directory invalidation):
-/Users/mksyed/Documents/research/marginkv/pilot/.venv/bin/python tests/test_mesikv_unit.py
+python3 tests/test_mesikv_unit.py
 
 # Run Step 1 RoPE & DynamicCache verification only:
-/Users/mksyed/Documents/research/marginkv/pilot/.venv/bin/python pilot/mesi_kv_pilot.py --verify-only
+python3 pilot/mesi_kv_pilot.py --verify-only
 
 # Run full 20-trajectory 3B + 7B benchmark & Pareto sweep:
-/Users/mksyed/Documents/research/marginkv/pilot/.venv/bin/python pilot/mesi_kv_pilot.py
+python3 pilot/mesi_kv_pilot.py
 ```

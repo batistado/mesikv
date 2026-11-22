@@ -19,17 +19,17 @@
 
 ```bash
 # 1. Qwen2.5-3B-Instruct (24 scenarios)
-/Users/mksyed/Documents/research/marginkv/pilot/.venv/bin/python coherencebench/run_coherencebench.py \
+python3 coherencebench/run_coherencebench.py \
   --model Qwen/Qwen2.5-3B-Instruct
 
 # 2. Qwen2.5-7B-Instruct (24 scenarios)
-/Users/mksyed/Documents/research/marginkv/pilot/.venv/bin/python coherencebench/run_coherencebench.py \
+python3 coherencebench/run_coherencebench.py \
   --model Qwen/Qwen2.5-7B-Instruct
 
 # 3. Qwen2.5-Coder-14B-Instruct (12-scenario balanced factorial half-replicate)
-/Users/mksyed/Documents/research/marginkv/pilot/.venv/bin/python coherencebench/run_coherencebench.py \
+python3 coherencebench/run_coherencebench.py \
   --model Qwen/Qwen2.5-Coder-14B-Instruct --subset-14b
 
 # 4. Generate Markdown summary tables
-/Users/mksyed/Documents/research/marginkv/pilot/.venv/bin/python coherencebench/summarize_results.py
+python3 coherencebench/summarize_results.py
 ```

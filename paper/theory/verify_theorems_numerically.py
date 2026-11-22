@@ -1685,7 +1685,7 @@ def main() -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("/Users/mksyed/Documents/research/mesikv/paper/results/theory_verification.json"),
+        default=Path("paper/results/theory_verification.json"),
         help="Output path for JSON verification telemetry.",
     )
     args = parser.parse_args()

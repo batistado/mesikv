@@ -5,7 +5,7 @@ This directory contains end-to-end systems benchmarks evaluating `MESI-KV`'s 3-t
 ## Running the Benchmark
 
 ```bash
-/Users/mksyed/Documents/research/marginkv/pilot/.venv/bin/python benchmarks/bench_multi_agent_mesi.py
+python3 benchmarks/bench_multi_agent_mesi.py
 ```
 
 ## Protocols Evaluated
