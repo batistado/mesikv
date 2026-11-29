@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """
-Static LaTeX, BibTeX & IEEE TPDS Desk-Rejection Validator
-=========================================================
+Static LaTeX, BibTeX & IEEE Access Desk-Rejection Validator
+===========================================================
 Verifies:
   1. Exact `{` / `}` brace balance (handling comments `%` and escaped `\{`, `\}`).
   2. Exact `\begin{...}` / `\end{...}` environment nesting stack.
   3. Inline math `$` delimiter parity and absence of TeX `$$`.
   4. Absence of Markdown code backticks (`...`) and unescaped `_` or `#` outside math/IDs.
-  5. IEEE TPDS Abstract Gate: single paragraph, <= 200 words (target 150-200),
+  5. IEEE Access Abstract Gate: single paragraph, 150-250 words,
      ZERO `$` math delimiters, ZERO `\cite{...}`, ZERO footnotes inside abstract.
-  6. IEEE TPDS Metadata Gate: ORCID present, IEEEkeywords present, Data/Code Availability
-     present, Competing Interests / Acknowledgments present, 5 author biographies present.
+  6. IEEE Access Metadata Gate: `\documentclass{ieeeaccess}`, ORCID present,
+     alphabetical `\begin{keywords}` present, `\EOD` present, Data/Code Availability
+     present, Competing Interests / Acknowledgments present, 0 end biographies,
+     no prose em-dashes (`---`).
   7. Zero undefined `\cite{...}` keys against `references.bib` + unused bib check.
   8. Zero undefined `\ref{...}` / `\eqref{...}` labels + duplicate/unused label check.
   9. Existence of all `\includegraphics` assets in `paper/figures/`.
- 10. Calibrated IEEE TPDS (`10pt,journal,compsoc`) two-column page-count estimate.
+ 10. Calibrated IEEE Access two-column page-count estimate (< 20 pages recommended).
 """
 
 from __future__ import annotations
@@ -144,7 +146,7 @@ def validate_tex_and_bib(tex_path: Path, bib_path: Path) -> int:
         if re.search(r"\\end\{(?:equation|align\*?)\}", line):
             in_disp_math = False
 
-    # 5. Strict IEEE TPDS Abstract Gate
+    # 5. Strict IEEE Access Abstract Gate
     abs_match = re.search(r"\\begin\{abstract\}(.*?)\\end\{abstract\}", clean_tex, flags=re.S)
     abs_words = 0
     if not abs_match:
@@ -152,31 +154,43 @@ def validate_tex_and_bib(tex_path: Path, bib_path: Path) -> int:
     else:
         abs_raw = abs_match.group(1).strip()
         if "\n\n" in abs_raw:
-            errors.append("IEEE TPDS abstract must be a single paragraph (found blank line)")
+            errors.append("IEEE Access abstract must be a single paragraph (found blank line)")
         if "$" in abs_raw or "\\begin{equation" in abs_raw:
-            errors.append("IEEE TPDS abstract must contain zero mathematical formulas / '$'")
+            errors.append("IEEE Access abstract must contain zero mathematical formulas / '$'")
         if "\\cite" in abs_raw or "\\footnote" in abs_raw:
-            errors.append("IEEE TPDS abstract must contain zero citations or footnotes")
+            errors.append("IEEE Access abstract must contain zero citations or footnotes")
         abs_plain = re.sub(r"\\[a-zA-Z]+\{([^}]*)\}", r"\1", abs_raw)
         abs_plain = re.sub(r"[{}~]", " ", abs_plain)
         abs_words = len(abs_plain.split())
-        if abs_words > 200:
-            errors.append(f"IEEE TPDS abstract exceeds 200 words ({abs_words} words)")
-        elif abs_words < 140:
-            warnings.append(f"IEEE TPDS abstract is short ({abs_words} words; target 155-195)")
+        if abs_words > 250:
+            errors.append(f"IEEE Access abstract exceeds 250 words ({abs_words} words)")
+        elif abs_words < 150:
+            errors.append(f"IEEE Access abstract is below 150 words ({abs_words} words; required 150-250)")
 
-    # 6. IEEE TPDS Mandatory Metadata & Disclosure Gates
+    # 6. IEEE Access Mandatory Metadata, Style & Disclosure Gates
+    if r"\documentclass{ieeeaccess}" not in clean_tex:
+        errors.append("Missing \\documentclass{ieeeaccess}")
     if "0009-0009-9058-5375" not in clean_tex:
-        errors.append("Missing corresponding author ORCID in IEEEcompsocitemizethanks")
-    if r"\begin{IEEEkeywords}" not in clean_tex:
-        errors.append("Missing \\begin{IEEEkeywords} block")
+        errors.append("Missing corresponding author ORCID in \\address")
+    kw_match = re.search(r"\\begin\{keywords\}(.*?)\\end\{keywords\}", clean_tex, flags=re.S)
+    if not kw_match:
+        errors.append("Missing \\begin{keywords} block")
+    else:
+        kws = [k.strip().rstrip(".").lower() for k in kw_match.group(1).split(",") if k.strip()]
+        if kws != sorted(kws):
+            errors.append(f"IEEE Access keywords must be alphabetical: {kws}")
+    if r"\EOD" not in clean_tex:
+        errors.append("Missing \\EOD before \\end{document}")
     if "Availability" not in clean_tex:
         errors.append("Missing Data and Code Availability statement")
     if "Competing Interests" not in clean_tex and "Acknowledgments" not in clean_tex:
         errors.append("Missing Acknowledgments / Competing Interests disclosure")
-    bio_count = len(re.findall(r"\\begin\{IEEEbiographynophoto\}", clean_tex))
-    if bio_count != 5:
-        errors.append(f"Expected 5 IEEEbiographynophoto entries, found {bio_count}")
+    bio_count = len(re.findall(r"\\begin\{IEEEbiography(?:nophoto)?\}", clean_tex))
+    if bio_count != 0:
+        errors.append(f"Expected 0 end biographies (stripped), found {bio_count}")
+    for lno, line in clean_lines:
+        if "---" in line and "&" not in line and not line.strip().startswith(r"\multicolumn"):
+            errors.append(f"Prose em-dash '---' found at line {lno}: {line.strip()[:80]}")
 
     # 7. Citations vs BibTeX keys
     bib_keys: Set[str] = set(re.findall(r"@\w+\{\s*([^,\s]+)\s*,", bib))
@@ -249,7 +263,7 @@ def validate_tex_and_bib(tex_path: Path, bib_path: Path) -> int:
     num_tab_star = len(re.findall(r"\\begin\{table\*\}", body_part))
     num_tab_col = len(re.findall(r"\\begin\{table\}", body_part))
     num_disp_eq = len(re.findall(r"\\begin\{(?:equation|align)\}", body_part))
-    num_thms = len(re.findall(r"\\begin\{(?:theorem|lemma|proposition|corollary|remark|IEEEproof)\}", body_part))
+    num_thms = len(re.findall(r"\\begin\{(?:theorem|lemma|proposition|corollary|remark|IEEEproof|proof)\}", body_part))
     num_sec = len(re.findall(r"\\(?:sub)*section\{", body_part))
 
     est_pages = (
@@ -266,9 +280,9 @@ def validate_tex_and_bib(tex_path: Path, bib_path: Path) -> int:
         + (bio_count * 0.06)
     )
 
-    print("=== MESI-KV IEEE TPDS LaTeX Validation Report ===")
+    print("=== MESI-KV IEEE Access LaTeX Validation Report ===")
     print(f"  LaTeX source lines       : {len(tex.splitlines())}")
-    print(f"  Abstract word count      : {abs_words} words (IEEE TPDS limit <= 200)")
+    print(f"  Abstract word count      : {abs_words} words (IEEE Access range 150-250)")
     print(f"  Rendered body word equiv : {rendered_prose_words}")
     print(f"  Double-col figures       : {num_fig_star}, Single-col figures: {num_fig_col}")
     print(f"  Double-col tables        : {num_tab_star}, Single-col tables : {num_tab_col}")
@@ -276,8 +290,8 @@ def validate_tex_and_bib(tex_path: Path, bib_path: Path) -> int:
     print(f"  Citations / Bib keys     : {len(cited_keys)} cited / {len(bib_keys)} defined")
     print(f"  Labels / Cross-refs      : {len(labels)} labels / {len(referenced)} referenced")
     print(f"  Included PDF figures     : {len(gfx_files)} ({', '.join(gfx_files)})")
-    print(f"  Author biographies       : {bio_count}")
-    print(f"  Estimated TPDS pages     : ~{est_pages:.2f} pages (10pt,journal,compsoc)")
+    print(f"  Author biographies       : {bio_count} (stripped at end)")
+    print(f"  Estimated Access pages   : ~{est_pages:.2f} pages (< 20 recommended)")
 
     for w in warnings:
         print(f"  [WARN] {w}")
